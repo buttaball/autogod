@@ -1,0 +1,24 @@
+# Keys and mouse
+
+- enter: send the message. Typing while AUTOGOD works is fine; the message is read between steps.
+- / : start a command (list opens; up/down, enter runs, tab completes, esc closes).
+- tab: take the grey guess at your next message shown in the empty chat bar.
+- click anywhere on the chat screen: the cursor lands in the chat bar (buttons and cards still do their own thing first).
+- the chat bar grows a row at a time as you type (up to 8 rows, then it scrolls). enter sends; shift+enter, alt+enter or ctrl+j start a new line.
+- hold space in the chat bar: talk instead of type. The words stream into the box as you speak; let go to stop, then enter sends. A quick tap still types a space. Needs the voice recipe (ask AUTOGOD to set up voice).
+- esc: stop the running turn. Nothing you typed is lost. esc esc (twice, quickly, with nothing running) opens the rewind list, the same as /rewind: pick an earlier message of yours (up/down, enter) and the chat is cut back to before it.
+- ctrl+c: stops a running turn; with text selected it copies; otherwise it only reminds you ctrl+q quits.
+- ctrl+q: quit.
+- ctrl+r: search your earlier messages: type to filter, ctrl+r again goes to an older match, enter puts it in the chat bar, esc cancels.
+- ctrl+o: open every folded line in the chat (the thinking ones too), or fold them all back.
+- ctrl+f: jump to the newest failure: its folded line and the failed card open, and the chat scrolls there.
+- shift+tab: switch to the next favourite brain (in config order, then back to the first). Brains that are down are skipped.
+- On an approval box (it only appears when a rule says an action is risky): y approve; n deny, then a box asks why: type a reason and enter, and the brain gets your words with the no and changes course (enter on an empty box or esc is a plain no; the box's clock waits while you type); a allow that same reason (the one on the box) for the rest of the session, not every call of that tool; esc denies.
+- Memory offer card ("remember?"): y or enter keeps the marked line, n or delete skips it, up/down moves, esc skips the rest; a click keeps a line, a right click drops it.
+- Tool cards, folded lines and the thinking strip: click, or tab to it and press enter, to unfold.
+- Question card (when AUTOGOD asks you something): the mouse works. Hover moves the marker; click an option (its name or its why line) to pick it, or to tick it on a multi-choice question.
+- File chips: when a finished reply names a file that exists here, a chip like `↗ app.py:785` shows under it. Click it to open the file at that line (VS Code if you have it).
+- Copy chips: each code block in a finished reply gets a `⧉ copy python` chip under it. Click to copy just that block.
+- Drag files from Explorer into the window to attach them. Nothing is typed. A normal paste that only mentions a path stays text.
+- Scrolling: the chat follows new text until you scroll up. While you read further up, a `↓ new below · click to jump` line shows above the bar; click it, or send a message, to go back down.
+- Typing @path/to/file in a message attaches that file. Or just name the file and AUTOGOD finds it.

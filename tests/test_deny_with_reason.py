@@ -1,0 +1,55 @@
+"""n on the approval card opens a why box: his words go to the model with the no; empty or esc is a plain no; the
+clock holds while he types; [a] says what it really allows (Jack, 2026-11-18)."""
+import asyncio
+
+from autogod_code import tools
+from autogod_code.policy import Policy
+from autogod_code.tools import Ask
+from autogod_code.ui import asks as asks_mod
+from autogod_code.ui.screens import ApproveScreen
+
+from test_ask_timeout import Bare
+
+
+def ask_and(keys, monkeypatch, timeout=5):
+    monkeypatch.setattr(asks_mod, "ASK_TIMEOUT", timeout)
+
+    async def go():
+        a = Bare()
+        async with a.run_test() as pilot:
+            task = asyncio.create_task(a.ask(Ask("bash", "RUN x", "x", "why")))
+            await pilot.pause(0.1)
+            assert isinstance(a.screen, ApproveScreen)
+            assert "Allow this for the session" in str(a.screen.query_one("#always").label)
+            for k in keys:
+                if isinstance(k, float):
+                    await pilot.pause(k)
+                else:
+                    await pilot.press(k)
+            return await task
+
+    return asyncio.run(go())
+
+
+def test_n_then_words_then_enter_is_a_no_with_the_reason(monkeypatch):
+    assert ask_and(["n", *"use the venv", "enter"], monkeypatch) == "no:use the venv"
+
+
+def test_n_then_enter_or_esc_is_a_plain_no(monkeypatch):
+    assert ask_and(["n", "enter"], monkeypatch) == "no"
+    assert ask_and(["n", "escape"], monkeypatch) == "no"
+
+
+def test_the_clock_waits_while_he_types(monkeypatch):
+    # the box opens, he takes longer than the whole answer window, and his words still land
+    assert ask_and(["n", 0.8, "h", "i", "enter"], monkeypatch, timeout=0.3) == "no:hi"
+
+
+def test_the_model_gets_his_words(tmp_path, monkeypatch, run_immediate):
+    monkeypatch.setattr(tools, "find_shell", lambda _: ["fake-shell"])
+
+    async def says_why(req):
+        return "no:run the tests first"
+
+    r = run_immediate(tools.Tools(Policy([], [], tmp_path), tmp_path, says_why).t_bash("git push --force origin main"))
+    assert r.status == "DENIED" and 'They said why: "run the tests first"' in r.text
