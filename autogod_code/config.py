@@ -153,7 +153,7 @@ def ensure_home() -> None:
         make_private(d, True)
     CONFIG.parent.mkdir(parents=True, exist_ok=True)   # AUTOGOD_CONFIG may live elsewhere
     if not CONFIG.exists():
-        CONFIG.write_text(DEFAULT_YAML, encoding="utf-8")
+        CONFIG.write_text(first_yaml(), encoding="utf-8")
         vault = expand("~/AUTOGOD")   # brand-new install only: starter vault if that folder is not there yet
         if not vault.exists():
             try:
@@ -162,6 +162,28 @@ def ensure_home() -> None:
             except OSError:
                 pass
     make_private(CONFIG, False)
+
+
+LLAMA_URL, OLLAMA_URL = "http://127.0.0.1:8080/v1", "http://127.0.0.1:11434/v1"
+
+
+def _answers(url: str, timeout: float = 0.4) -> bool:
+    """A model server on this machine answers GET {url}/models (loopback only, a fraction of a second)."""
+    import urllib.request
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # never through a proxy
+        with opener.open(url + "/models", timeout=timeout) as r:
+            return r.status == 200
+    except Exception:       # noqa: BLE001 - refused, timed out, not HTTP: nothing there
+        return False
+
+
+def first_yaml() -> str:
+    """The config a brand-new install starts with. The seat points at llama-server's default port; when nothing is
+    there but Ollama is running on its own port, the seat points at Ollama instead, so the first screen is not DOWN."""
+    if _answers(LLAMA_URL) or not _answers(OLLAMA_URL):
+        return DEFAULT_YAML
+    return DEFAULT_YAML.replace('label: "Local"', 'label: "Ollama"', 1).replace(f'url: "{LLAMA_URL}"', f'url: "{OLLAMA_URL}"', 1)
 
 
 def expand(p: str) -> Path:
@@ -282,6 +304,8 @@ class Config:
     bypass_permissions: bool = False   # nothing asks for approval, every rule's ask included (Jack, 2026-11-13)
     web_search: bool = False   # the web_search tool may reach the internet (the one non-seat network call)
     searxng_url: str = ""      # optional own SearXNG for web_search; empty = DuckDuckGo's HTML page
+    home_token_file: str = ""   # home tool: the Alexa refresh token file (config home.token_file); empty = no home tool
+    home_room: str = ""         # home tool: the room "the lights" means (config home.room)
     vault_dir: Path = Path("~/AUTOGOD")   # what vault_search reads
     brain_search_url: str = ""          # brain-embed (hybrid search over the brain notes); empty = vault scan only
     name: str = ""          # optional: "Welcome back, <name>." on the new-chat screen; "you" in notes when empty
@@ -467,6 +491,9 @@ def load() -> Config:
     cfg.bypass_permissions = _flag(raw, "bypass_permissions", False)
     cfg.web_search = _flag(raw, "web_search", False)
     cfg.searxng_url = str(raw.get("searxng_url") or "").strip()
+    home = raw.get("home") if isinstance(raw.get("home"), dict) else {}
+    cfg.home_token_file = str(home.get("token_file") or "").strip()
+    cfg.home_room = str(home.get("room") or "").strip()
     cfg.vault_dir = expand(raw.get("vault_dir") or "~/AUTOGOD")
     cfg.brain_search_url = str(raw.get("brain_search_url") or "").strip()
     for k in ("update_command", "update_check_command", "pool_card_command"):

@@ -58,8 +58,15 @@ _RULES: list[tuple[re.Pattern, str]] = [(re.compile(p, _I), why) for p, why in [
     (r"\bgit\s+stash\s+(drop|clear)\b", "this deletes stashed work"),
     (r"\bgit\s+(filter-branch|filter-repo|update-ref\s+-d|reflog\s+(expire|delete)|gc\b.*--prune=now)",
      "this rewrites or permanently deletes git history"),
-    (r"\|\s*(sudo\s+)?(ba|z|da)?sh\b|\b(iex|invoke-expression)\b.*\b(iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring)\b",
+    (r"\|\s*(sudo\s+)?(ba|z|da)?sh\b|\b(iex|invoke-expression)\b.*\b(iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring)\b"
+     r"|(<\(|\$\(|`)\s*(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b",     # bash <(curl ..), eval "$(curl ..)"
      "this runs code downloaded from the internet"),
+    (r"\bgit\s+([^\s|;&]+\s+)*?(?-i:-c)\s+\S|\bgit\s+config\b.*(--global|--system"
+     r"|\b(core\.(hookspath|pager|sshcommand|fsmonitor|editor|askpass|gitproxy)|alias\.|credential\.|\w+\.textconv))",
+     "this changes a git setting that can run other programs (hooks, pager, ssh command)"),
+    (r"\bfind\b.*\s-(exec|execdir|ok|okdir)\s+(?!(cat|grep|egrep|rg|head|tail|wc|ls|stat|file|echo|printf|md5sum"
+     r"|sha\d*sum|basename|dirname|realpath|du)\b)",
+     "this runs a command on every file find matches"),
     (r"\bsetx\b|\bschtasks(\.exe)?\s+/(create|delete|change)\b|\bsc(\.exe)?\s+(stop|delete|create|config)\b"
      r"|\bnet(\.exe)?\s+(stop|user|localgroup)\b|\bnetsh\b|\bbcdedit\b|\bcrontab\s+-r\b",
      "this changes system settings, services or users"),
@@ -74,11 +81,16 @@ _RULES: list[tuple[re.Pattern, str]] = [(re.compile(p, _I), why) for p, why in [
 
 _REMOTE = re.compile(r"\b(ssh|plink|pct\s+(exec|enter)|docker\s+exec|kubectl\s+exec|wsl)\b", _I)
 _CD = re.compile(r"(^|[;&|]\s*|\b)(cd|pushd|set-location)\s", _I)
-_DELETE = re.compile(r"(^|[;&|(`'\"]\s*|\bsudo\s+|\bxargs\s+)(rm|rmdir|del|erase|rd|remove-item|ri|unlink|shred|rimraf)\b"
-                     r"|\bfind\b.*\s(-delete|-exec\s+rm)\b|\brmtree\b|\bos\.(remove|unlink|rmdir)\b|\.unlink\(", _I)
+# a delete is rm & co. at the start of a command, also behind a wrapper that runs the next word (env, timeout 5, nice -n 5)
+_WRAP = (r"\b(?:sudo|doas|xargs|env|nohup|time|nice|ionice|exec|busybox|command|builtin|stdbuf|timeout)"
+         r"(?:\s+(?:-\S+|\w+=\S*|\d+[smhd]?))*\s+")
+_DELETE = re.compile(r"(^|[;&|(`'\"]\s*|" + _WRAP + r")(rm|rmdir|del|erase|rd|remove-item|ri|unlink|shred|rimraf)\b"
+                     r"|\bfind\b.*\s(-delete|-(exec|execdir)\s+(rm|shred|unlink|truncate)\b)|\brmtree\b|\bos\.(remove|unlink|rmdir)\b|\.unlink\(", _I)
 _SEND = re.compile(r"\b(curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm)\b", _I)
-_SENDS_DATA = re.compile(r"\s(-X\s*(POST|PUT|PATCH|DELETE)|-d|--data\S*|-F|--form|-T|--upload-file|--json"   # case matters
+_SENDS_DATA = re.compile(r"\s(-[a-zA-Z]*X\s*(POST|PUT|PATCH|DELETE)|-[a-zA-Z]*[dFT]|--data\S*|--form|--upload-file|--json"   # case matters; -sd = -s -d
                          r"|(?i:-Method\s+(Post|Put|Patch|Delete)|-Body)|--post-data|--post-file)\b")
+_SUBST = re.compile(r"\$\(|`|\$\{?[A-Za-z_]")              # command output or a variable spliced into the line
+_LOOKUP = {"nslookup", "dig", "host", "ping", "ping6", "resolve-dnsname", "traceroute", "tracert"}   # a name lookup can carry data
 _URL_HOST = re.compile(r"https?://([^/:\s'\"]+)", _I)
 _MODELS = re.compile(r"\b(llama-server|llama-cli|ollama\s+(run|serve)|vllm|koboldcpp|text-generation-launcher|sglang"
                      r"|comfyui)\b", _I)
@@ -95,7 +107,7 @@ _WRITE_ALL = {"rm", "rmdir", "del", "erase", "rd", "remove-item", "ri", "unlink"
               "chgrp", "new-item", "ni", "set-content", "add-content", "ac", "out-file", "clear-content", "ln", "mklink",
               "curl", "wget", "invoke-webrequest", "iwr", "invoke-restmethod", "irm"}
 _WRITE_DEST = {"cp", "copy", "copy-item", "cpi", "xcopy", "robocopy", "install", "rsync", "scp", "pscp", "expand-archive"}   # last path
-_REDIRECT = re.compile(r"""(?<![<>&\w])\d?>>?\s*(?!&)("[^"]+"|'[^']+'|[^\s;|&<>]+)""")
+_REDIRECT = re.compile(r"""(?<![<>&\w])\d?>[>|]?\s*(?!&)("[^"]+"|'[^']+'|[^\s;|&<>]+)""")
 _CODE_EXT = {".py", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".rs", ".go", ".c", ".h", ".cpp", ".java", ".cs", ".sh", ".ps1",
              ".bat", ".md", ".rst", ".html", ".css"}      # a source file named tokens.py is code, not a secret
 _INLINE = re.compile(r"(?:^|[\s;&|(])(?:python[\d.]*|py|node|deno|bun|ruby|perl|php)(?:\.exe)?\s+(?:-[\w-]+\s+)*?(?:-[ce]|--eval)\s+(.*)$",
@@ -419,7 +431,17 @@ def _exists(base: Path, t: str) -> bool:
 def _sends(cmd: str) -> str:
     """Data sent to a host that isn't his own (his machines, the tailnet, this box): it leaves."""
     for seg in _segments(cmd):
-        if not (_SEND.search(seg) and _SENDS_DATA.search(seg)):
+        w = _words(seg)
+        if w and _head(w) in _LOOKUP and _SUBST.search(seg):
+            return "this looks up a name built from command output, which can carry data out"
+        if not _SEND.search(seg):
+            continue
+        if not _SENDS_DATA.search(seg):
+            if not _SUBST.search(seg):
+                continue
+            for h in _URL_HOST.findall(seg) or ["?"]:      # a GET can carry data too: https://host/$(cat file)
+                if h == "?" or not _own_host(h):
+                    return f"this sends command output to {h if h != '?' else 'a web address it can not check'}"
             continue
         hosts = _URL_HOST.findall(seg)
         if not hosts:
@@ -465,7 +487,7 @@ def _own_host(h: str) -> bool:
 
 
 def _segments(cmd: str) -> list[str]:
-    return [s.strip() for s in re.split(r"&&|\|\||[;|\n]", cmd) if s.strip()]
+    return [s.strip() for s in re.split(r"&&|\|\||[;\n]|(?<!>)\|", cmd) if s.strip()]     # >| is a redirect, not a pipe
 
 
 def _words(seg: str) -> list[str]:

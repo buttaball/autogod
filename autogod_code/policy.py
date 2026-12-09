@@ -32,8 +32,10 @@ UPLOADS = Path(os.environ.get("AUTOGOD_HOME") or (Path.home() / ".autogod")) / "
 SECRET_PATTERNS = [
     ".env", ".env.*", "*.env", "*.key", "*.pem", "*.p12", "*.pfx", "*.kdbx", "id_rsa*", "id_ed25519*",
     "id_ecdsa*", "id_dsa*", "*token*", ".netrc", "credentials*", "*.secret", "*secrets*",
+    ".git-credentials", ".npmrc", ".pypirc", ".pgpass", ".bash_history", ".zsh_history", "authorized_keys",
+    "kubeconfig", "*.tfstate", "*.tfstate.*", "application_default_credentials.json", "service-account*.json",
 ]
-SECRET_DIRS = {"vaultwarden", ".ssh", ".gnupg"}
+SECRET_DIRS = {"vaultwarden", ".ssh", ".gnupg", ".kube", ".aws"}
 SEGMENT = "@@seg:"     # marks a needle that is only a folder name, matched as a path segment
 GENERIC_NAMES = {"outputs", "output", "prompts", "images", "data", "app", "root", "auto", "videos"}
 

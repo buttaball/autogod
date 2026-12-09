@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+import hashlib
 import json
 import os
 import tempfile
@@ -38,9 +39,11 @@ def empty_mcp_config() -> Path:
     return path
 
 
-def mcp_config(servers: dict | None) -> Path:
+def mcp_config(servers: dict | None, links: dict | None = None) -> Path:
     """The strict MCP config for a turn: config.yaml's mcp_servers in Claude Code's shape, rewritten every turn (a
-    changed config.yaml counts on the next turn). No servers = the empty file."""
+    changed config.yaml counts on the next turn). No servers = the empty file. links = HTTP servers by name (the
+    chat's fleet link, agent_link.py): their address holds a chat's token, so that file is named by its content and
+    one chat never gets another's."""
     out = {}
     for name, c in (servers or {}).items():
         cmd = c.get("command")
@@ -48,11 +51,15 @@ def mcp_config(servers: dict | None) -> Path:
         if not cmd:
             raise EngineError(f"mcp_servers.{name} in config.yaml has no command.")
         out[name] = {"command": cmd[0], "args": cmd[1:], **({"env": c["env"]} if isinstance(c.get("env"), dict) else {})}
+    for name, url in (links or {}).items():
+        out[name] = {"type": "http", "url": url}
     if not out:
         return empty_mcp_config()
-    path = Path(tempfile.gettempdir()) / "autogod-engines" / "claude-mcp.json"
+    body = json.dumps({"mcpServers": out})
+    name = f"claude-mcp-{hashlib.sha1(body.encode()).hexdigest()[:12]}.json" if links else "claude-mcp.json"
+    path = Path(tempfile.gettempdir()) / "autogod-engines" / name
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"mcpServers": out}), encoding="utf-8", newline="")
+    path.write_text(body, encoding="utf-8", newline="")
     return path
 
 
@@ -75,8 +82,9 @@ def build_argv(exe: str, model: str, effort: str, session_id: str = "", bypass: 
 
 
 def claude_run(prompt: str, cwd: Path | str, hooks, model: str, effort: str, session_id: str = "",
-               bypass: bool = False, seat: str = "claude", mcp_servers: dict | None = None, chat: str = "") -> LiveTurn:
-    argv = build_argv(find_cli("claude", INSTALL), model, effort, "", bypass, mcp_config(mcp_servers))
+               bypass: bool = False, seat: str = "claude", mcp_servers: dict | None = None, chat: str = "",
+               links: dict | None = None) -> LiveTurn:
+    argv = build_argv(find_cli("claude", INSTALL), model, effort, "", bypass, mcp_config(mcp_servers, links))
     parser = ClaudeParser(hooks=hooks, seat=seat, model=model)
     return LiveTurn(chat or str(cwd), argv, str(cwd), session_id, parser, prompt)
 
@@ -89,6 +97,7 @@ class LiveClaude:
         self.proc = None
         self.stderr = ""
         self.err_task = None
+        self.busy = False            # mid-turn: never the one closed to make room
 
     def fits(self, argv: list[str], cwd: str, session_id: str) -> bool:
         return (self.proc is not None and self.proc.returncode is None and argv == self.argv and cwd == self.cwd
@@ -183,12 +192,20 @@ class LiveTurn:
             await live.start()
         LIVE[self.chat] = live                          # newest last, so the oldest is the one dropped
         while len(LIVE) > LIVE_MAX:
-            close_live(next(iter(LIVE)))
+            # the oldest one not in a turn: a Claude chat waiting on its Claude subagents must not be cut off. All
+            # busy = more than LIVE_MAX for a while; each subagent's process is closed when it ends (subagents.py)
+            idle = next((c for c, lv in LIVE.items() if c != self.chat and not lv.busy), None)
+            if idle is None:
+                break
+            close_live(idle)
+        live.busy = True
         try:
             res = await live.turn(self.prompt, self.parser)
         except BaseException:
             close_live(self.chat)                       # Esc, a crash, a bad result: never reuse a process mid-state
             raise
+        finally:
+            live.busy = False
         live.session_id = res.session_id
         return res
 

@@ -18,12 +18,14 @@ from pathlib import Path
 
 import httpx
 
+from .site import VAULT_PRIVATE_DIRS
+
 DDG = "https://html.duckduckgo.com/html/"
 UA = "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0"
 TIMEOUT = 8.0
 SNIPPET = 160
 VAULT_SKIP_DIRS = {".obsidian", ".git", ".trash", "node_modules",
-                   ".stversions"}        # Syncthing's old-file copies: the same notes again, only as noise
+                   ".stversions"} | set(VAULT_PRIVATE_DIRS)   # .stversions: Syncthing's old copies, only noise
 MAX_NOTE_BYTES = 400_000
 VAULT_SECS = 15.0         # the scan gives back what it has after this long (a big or cold vault was slow)
 

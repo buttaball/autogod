@@ -396,7 +396,12 @@ class Agents:
 
     def working(self, sub: Sub) -> float:
         """Seconds the seat has really worked on this agent (the pool's own count, else its request time), plus the
-        time it sat waiting for its own background commands after its turn."""
+        time it sat waiting for its own background commands after its turn. A cloud seat's CLI works the whole time
+        it runs, so that is wall time from its slot."""
+        seat = self.parent.cfg.seats.get(sub.seat)
+        if seat is not None and seat.provider != "local":
+            sub.work_s = int((sub.ended or time.monotonic()) - sub.started) if sub.started else 0
+            return sub.work_s
         sub.work_s = int(self.parent.client.working_secs(sub.sid) + sub.wait_s)
         return sub.work_s
 
@@ -445,9 +450,15 @@ class Agents:
             return (f"Refused: there is no seat named {want}. Seats you can pick: "
                     f"{', '.join(s for s in seats if s != config.FREE)}. Leave seat out for any free card.")
         sid = want or self.cfg.seat or free or self.parent.seat_id
-        if sid in seats and seats[sid].provider != "local":
-            return (f"Refused: {seats[sid].label} is a {seats[sid].provider} model (it runs the {seats[sid].provider} CLI), "
-                    "not a seat a subagent can run on yet. Leave seat out for any free card.")
+        from .engines.turn import RUNNERS
+        if sid in seats and seats[sid].provider != "local":      # a cloud seat: its own CLI runs the whole job
+            if seats[sid].provider not in RUNNERS:
+                return (f"Refused: {seats[sid].label} is a {seats[sid].provider} model, and AUTOGOD cannot run "
+                        f"{seats[sid].provider} agents yet. Leave seat out for any free card.")
+            if self.parent.incognito:
+                return (f"Refused: this chat is incognito, so its agents stay on local seats ({seats[sid].label} is a "
+                        "cloud model). Leave seat out for any free card.")
+            return sid, ""
         if sid not in seats:
             return (f"Refused: there is no seat named {sid} in the config, so no subagent can run. Tell the user "
                     "(subagents: seat: in ~/.autogod/config.yaml; leave it out to follow your own seat).")
@@ -596,6 +607,11 @@ class Agents:
         return child
 
     async def _work(self, child: Agent, sub: Sub) -> None:
+        if child.seat.provider != "local":
+            # a cloud seat: its CLI never sees AUTOGOD's system prompt, so the subagent rules go first in the task.
+            # Its own tools do the work (our fence, strict editing and web cap are not on them); nothing to wait on
+            await child.turn(f"Working folder: {sub.cwd}\n{child.extra_prompt}\n\n# Your task\n{sub.task}")
+            return
         await child.turn(sub.task)
         # a command it left running in the background: let it hear the end, within the same limits. The seat does no
         # work while it waits, so the wait is counted as working time here (Sub.wait_s) and the time limit ends it;
@@ -660,6 +676,9 @@ class Agents:
                 finally:
                     if child is not None:
                         child.jobs.stop_all()      # nothing it started outlives it
+                        if child.seat.provider == "claude":   # nor its live claude process
+                            from .engines.claude import close_live
+                            close_live(child.session.path.stem)
         except asyncio.CancelledError:
             sub.state = "stopped"                  # job stop or a new chat, waiting or running: the worktree stays
             _report(child, sub)

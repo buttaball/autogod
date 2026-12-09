@@ -164,8 +164,13 @@ async def engine_turn(agent: Agent, text: str, attach: list[str] | None = None) 
     sess.add({"role": "user", "content": f"{stamp()}\n{text}"})
     hooks = StepHooks(agent)
     effort = clamp_effort(seat.efforts, agent.cfg.effort) if seat.efforts else ""
-    # codex keeps its own ~/.codex config; claude keeps one live process per chat (engines/claude.py)
-    extra = {"mcp_servers": agent.cfg.mcp_servers, "chat": sess.path.stem} if provider == "claude" else {}
+    # codex keeps its own ~/.codex config; claude keeps one live process per chat (engines/claude.py). A chat gets
+    # the fleet link (AUTOGOD's agent tool, agent_link.py); a subagent gets no MCP servers, as on a local seat
+    extra: dict[str, Any] = {}
+    if provider == "claude":
+        sub = getattr(getattr(agent, "tools", None), "agents", None) is None    # a subagent: no agent tool, no nesting
+        extra = {"mcp_servers": {} if sub else agent.cfg.mcp_servers, "chat": sess.path.stem,
+                 "links": {} if sub else {"autogod": await agent.fleet_link()}}
     try:
         res = await run_fn(prompt, agent.cwd, hooks, seat.model, effort, sid,
                            bool(agent.cfg.bypass_permissions), seat=seat.label, **extra).run()

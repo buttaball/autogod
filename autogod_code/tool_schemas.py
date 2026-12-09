@@ -231,6 +231,34 @@ LOOK_SCHEMA = {"type": "function", "function": {
         "path": {"type": "string", "description": "Image path, absolute or relative to the working folder"}},
         "required": ["path"]}}}
 
+# Only sent when config has a `home:` block (agent.payload), so the usual tool list is unchanged everywhere else.
+HOME_SCHEMA = {"type": "function", "function": {
+    "name": "home", "description": "The user's smart home, the devices their Alexa account controls (lights, plugs, "
+    "TVs, scenes), without any Echo. Use it whenever they ask to turn something on or off, dim, change a light's color "
+    "or warmth, or ask what is on. A target is a room, a device name, a device id, or several split by commas. "
+    "'the lights', 'all the lights', 'everything' or an empty target mean the user's own room, never the whole "
+    "account: other people's rooms and houses are on it too. Say 'everywhere' only when they clearly ask for every "
+    "room. Run list first when you don't know the names. Alarms, cameras and Echos are never touched.",
+    "parameters": {"type": "object", "properties": {
+        "action": {"type": "string", "enum": ["list", "state", "on", "off", "brightness", "color", "warmth", "scene"]},
+        "target": {"type": "string", "description": "Room, device name, device id, or several split by commas; a "
+                   "scene's name for action scene. Empty = the user's room."},
+        "value": {"type": "string", "description": "brightness: 0-100. color: a name (red, blue, purple...). warmth: "
+                  "warm_white, soft_white, white, daylight_white, cool_white, or kelvin like 2700."}},
+        "required": ["action"]}}}
+
+MESSAGE_SCHEMA = {"type": "function", "function": {
+    "name": "message", "description": "Talk to the user's other AUTOGOD sessions, on this machine or any other. list "
+    "shows who is around (id, title, machine, busy/idle/offline). send delivers text to one: a busy one reads it between "
+    "its tool rounds, an idle one wakes up and answers, an offline one gets it when its chat is opened. Answers come "
+    "back to you as messages. Use it when the user asks you to hand off, ask or tell another session something.",
+    "parameters": {"type": "object", "properties": {
+        "action": {"type": "string", "enum": ["list", "send"]},
+        "to": {"type": "string", "description": "send: a session id from list, or words from its title."},
+        "text": {"type": "string", "description": "send: the message. Say everything it needs: it can't see this "
+                 "chat."}},
+        "required": ["action"]}}}
+
 # Every call says what it is for, in a few plain words, like Claude Code's command descriptions: the screen shows it
 # while the call runs (the live line, the update line, the card), so the user always knows what is going on. First in
 # the properties so it is written before a long command. run() drops it (no tool takes it). todo and ask say it already.
@@ -239,7 +267,7 @@ WHY = {"type": "string", "description": "A few plain words for the user on what 
 
 
 def _add_why() -> None:
-    for s in (*SCHEMAS, LOOK_SCHEMA):
+    for s in (*SCHEMAS, LOOK_SCHEMA, HOME_SCHEMA, MESSAGE_SCHEMA):
         f = s["function"]
         if f["name"] not in ("todo", "ask"):
             f["parameters"]["properties"] = {"why": WHY, **f["parameters"]["properties"]}

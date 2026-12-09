@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.1 (2026-12-09)
+
+- Safer approvals: shell lines that send data out (`curl host/$(whoami)`, `curl -d @file`, DNS lookups built from
+  command output), run downloaded code (`bash <(curl ...)`, `eval "$(curl ...)"`), or delete behind a wrapper
+  (`env rm -rf`, `timeout 5 rm`, `find -exec shred`) now ask first. So do `git -c core.pager=...`,
+  `git config core.hooksPath`, `>|` redirects outside the project, writes into `.git/hooks`, and reads of
+  `.git-credentials` / `.pypirc`.
+- First run: when Ollama is the only model server running, a brand-new config points its seat at it.
+- The installers now install this release (tag `v1.0.1`) instead of the moving `main` branch.
+  Set `AUTOGOD_REF=main` to get the newest code.
+- Cleaned machine-specific values out of a test fixture, search defaults and the guides.
+
 ## 1.0.0 (2026-12-06)
 
 The first public release.

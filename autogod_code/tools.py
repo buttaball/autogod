@@ -22,7 +22,10 @@ from pathlib import Path
 from typing import TypedDict, cast
 from collections.abc import Awaitable, Callable
 
+import httpx
+
 from . import danger, mcp_link, guides, qwenstyle, recipes, search, toolrepair, vision, winjob
+from . import home as smarthome   # the home tool (HOME below is the ~/.autogod folder)
 from .config import HOME
 from .jobs import Jobs, exit_code, kill, shell_args
 from .grep_tool import GREP_CONTEXT_MAX, _is_binary, _rel, _rg_exe, grep
@@ -240,6 +243,8 @@ class Tools:
         self.repaired = False            # the last call's arguments were broken JSON that toolrepair fixed
         self.cur_job = None              # the newest bash job (its card shows the output live)
         self.mcp = None                  # mcp_link.MCP when config has mcp_servers (set by the UI)
+        self.home: smarthome.Home | None = None   # the smart-home tool when config has a home: block (set by the Agent)
+        self.mail = None                 # chatmail.Mailman: the message tool, live once the UI runs it (set by the Agent)
         self.on_gripe: Callable[[str], str | None] = lambda text: None   # the Agent files it with its evidence (gripes.log)
         self.on_learn: Callable[[str, str], None] = lambda name, desc: None   # a guide just written: the UI's quiet line
         self.learn = True                # config learn: off = nothing writes a guide by itself
@@ -289,7 +294,9 @@ class Tools:
         fn = getattr(self, "t_" + name, None)
         if fn is None:
             return Result(f"Error: no tool named {name}. Tools: read, list, grep, write, edit, artifact, bash, todo, recipe, web_search, web_fetch, vault_search, guide, job, map, gripe, agent, ask"
-                          + (", look" if self.vision() else "") + ".", False, "FAILED", name.upper())
+                          + (", look" if self.vision() else "") + (", home" if self.home is not None else "")
+                          + (", message" if self.mail is not None and self.mail.on() else "") + ".",
+                          False, "FAILED", name.upper())
         names = fn.__code__.co_varnames[1:fn.__code__.co_argcount]
         unknown = [k for k in args if k not in names and k not in ("why", "description")]
         if name == "job" and args.get("action") not in JOB_ACTIONS:
@@ -758,6 +765,8 @@ class Tools:
         warn = "OUTSIDE PROJECT" if self.policy.outside(p) else ""
         if self.policy.is_secret(p):
             warn = (warn + " · " if warn else "") + "SECRET FILE"
+        if ".git" in p.parts:                 # hooks and config run programs on the next git command
+            warn = (warn + " · " if warn else "") + "GIT HOOKS/CONFIG"
         if self.strict and p.is_file() and (why := self._stale(p, rel, "overwrite")):
             return Result(why, False, "FAILED", head)
         if bad := broken_char(content):
@@ -878,6 +887,8 @@ class Tools:
         warn = "OUTSIDE PROJECT" if self.policy.outside(p) else ""
         if self.policy.is_secret(p):
             warn = (warn + " · " if warn else "") + "SECRET FILE"
+        if ".git" in p.parts:                 # hooks and config run programs on the next git command
+            warn = (warn + " · " if warn else "") + "GIT HOOKS/CONFIG"
         d = await self._approve("edit", head, f"{p}\n\n" + preview, warn)
         if d != "yes":
             return denied(d, "Denied: the user did not approve this edit.", head)
@@ -1003,6 +1014,34 @@ class Tools:
         """The model complains about the harness: filed at once with evidence, nothing asked, nothing to wait for."""
         got = self.on_gripe(str(text))
         return Result(got if isinstance(got, str) and got else "Noted.", True, "OK", "GRIPE")
+
+    async def t_home(self, action: str, target: str = "", value: str = "") -> Result:
+        """Lights, plugs and scenes through the Alexa account (home.py). No approval: it is a light switch."""
+        head = f"HOME {action} {target}".strip()[:80]
+        if self.home is None:
+            return Result("The home tool is off on this machine (no home: block in ~/.autogod/config.yaml).",
+                          False, "BLOCKED", head)
+        try:
+            text = await self.home.run(str(action), str(target or ""), str(value or ""))
+        except smarthome.HomeError as e:
+            return Result(str(e), False, "FAILED", head)
+        except httpx.HTTPError as e:
+            return Result(f"Could not reach Alexa ({type(e).__name__}). Try again in a moment.", False, "FAILED", head)
+        return Result(text, True, "OK", head, {"summary": text.splitlines()[0][:80] if text else ""})
+
+    async def t_message(self, action: str, to: str = "", text: str = "") -> Result:
+        """Another AUTOGOD session, on any machine, through the core (chatmail.py). No approval: it is a chat message."""
+        head = f"MESSAGE {action} {to}".strip()[:80]
+        if self.mail is None or not self.mail.on():
+            return Result("The message tool is off in this chat (incognito, or not a window's own chat).",
+                          False, "BLOCKED", head)
+        if action == "list":
+            text = await asyncio.to_thread(self.mail.list_text)
+            return Result(text, True, "OK", head, {"summary": text.splitlines()[0][:80]})
+        if action != "send":
+            return Result("action must be list or send.", False, "FAILED", head)
+        ok, said = await asyncio.to_thread(self.mail.send, to, text)
+        return Result(said, ok, "OK" if ok else "FAILED", head, {"summary": said.splitlines()[0][:80]})
 
     async def t_agent(self, task: str = "", title: str = "", git_copy: bool = False, priority: str = "normal",
                       seat: str = "") -> Result:

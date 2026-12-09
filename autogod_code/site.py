@@ -22,6 +22,9 @@ AGENT_SEAT_HELP = "A seat id from config.yaml; omit it to use the default."
 # cal.py: a word in an event title that marks work from an outside site; such events get their own kind ("" = none)
 CAL_SCHOOL_KIND = ""
 
+# search.py: vault folders the note search never opens (private notes that must not reach a model), by folder name
+VAULT_PRIVATE_DIRS: frozenset[str] = frozenset()
+
 # -- ui (themes, screens, welcome) --
 # ui/widgets.py: one colour per brain for the chat bar's word, keyed by seat id, as "#rrggbb" written in the ice look
 # (the theme moves it), e.g. {"main": "#cf8a52", "fast": "#eaf4ff"}. A seat not listed keeps the text colour.

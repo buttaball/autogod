@@ -250,6 +250,9 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
             self.agent.tools.mcp = self.mcp
             self.mcp.start()
         self.run_worker(self.refresh_git(), group="git", exit_on_error=False)
+        if not self.shot and self.bench is None:       # other sessions' messages (relay.py)
+            self.agent.mail.busy = lambda: self.busy
+            self.run_worker(self.agent.mail.run(), group="relay", exit_on_error=False)
         self.watch(self.chat, "scroll_y", self._scrolled, init=False)
         self.watch(self.chat, "virtual_size", self._grew, init=False)
         self.voice.start()

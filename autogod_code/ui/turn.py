@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, cast
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
-from .. import atpick, qwenstyle, telegram, timeline
+from .. import atpick, qwenstyle, chatmail, telegram, timeline
 from ..llm import SeatDown
 from ..tools import Result, open_artifact
 from .prompt import PromptInput
@@ -400,6 +400,7 @@ class TurnMixin:
             (session or self.agent.session).add({"role": "user", "content": note})
 
     def start_turn(self, text: str, files: list | None = None):
+        self.agent.relay_hops = 0                 # he spoke: what this chat sends next starts a fresh chain
         self.cancel_predict()
         self.turn_worker = self.run_worker(self._turn(text, files or []), group="turn", exit_on_error=False)
 
@@ -410,6 +411,17 @@ class TurnMixin:
         self.busy = True
         self.cancel_predict()
         self.turn_worker = self.run_worker(self._turn(None, [], wake=True), group="turn", exit_on_error=False)
+
+    def mail_in(self, m: dict, wakes: bool) -> None:
+        """Hook: another session's message arrived. One line in the chat; it wakes an idle chat unless the hop cap
+        stopped it."""
+        first = " ".join(str(m.get("text") or "").split())[:100]
+        self.chat_note(f"» message from {m.get('from_title') or 'a session'} on {m.get('from_machine') or '?'}: {first}", "info")
+        if not wakes:
+            self.chat_note(f"Sessions answered each other {chatmail.HOP_CAP} times in a row, so this one didn't wake the "
+                           "chat. Type to carry on.", "warn")
+        elif not self.busy:
+            self.start_wake()
 
     def job_done(self, job) -> None:
         """Hook: a background job ended. One line in the chat; the brain hears of it between tool rounds, or now."""

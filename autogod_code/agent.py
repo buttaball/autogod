@@ -15,7 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Protocol, TypedDict, cast
 
-from . import gripes, guides, prefixlog, problems, qwenstyle, suggest, timeline, toolrepair, usage, vision
+from . import gripes, guides, prefixlog, problems, qwenstyle, chatmail, suggest, timeline, toolrepair, usage, vision
+from . import home as smarthome
 from .compaction import (COMPACT_GROWTH, COMPACT_MARGIN, COMPACT_TRIES, KEEP_FRAC, KEEP_ROUNDS, SUMMARY_HEAD, _cut_rounds,
                          _cut_turns, _ledger, _parse_ledger, _prose, stub_old_results)
 from .config import HOME, Config, Seat
@@ -30,7 +31,7 @@ from .prompts import COMPACT_PROMPT, MEMORY_PROMPT, PREDICT_PROMPT, RECAP_PROMPT
 from .sessions import MIDTURN_TAG, Session, _strip_think, clean_title, parse_memory, parse_prediction, parse_recap
 from .sessions import take_problems as sessions_problems
 from .subagents import Agents
-from .tool_schemas import LOOK_SCHEMA, SCHEMAS, WHY
+from .tool_schemas import HOME_SCHEMA, LOOK_SCHEMA, MESSAGE_SCHEMA, SCHEMAS, WHY
 from .tools import Ask, Result, Tools
 from .undo import Snapshots
 
@@ -211,6 +212,8 @@ class Agent:
         self.tools = Tools(self.policy, cwd, hooks.ask, cfg.bash_timeout, cfg.shell)
         self.tools.web, self.tools.searxng_url, self.tools.vault_dir = cfg.web_search, cfg.searxng_url, cfg.vault_dir
         self.tools.brain_search_url = cfg.brain_search_url
+        if cfg.home_token_file:      # the smart-home tool: only where the Alexa login file is configured
+            self.tools.home = smarthome.Home(Path(cfg.home_token_file), cfg.home_room)
         self.trail = gripes.Trail()      # newest tool calls: the evidence on a gripe
         self.repeats: dict[str, tuple[int, int]] = {}   # this turn: call -> (times in a row with the same result, its hash)
         self.edit_fails: dict[str, int] = {}             # this turn: file -> failed edits in a row
@@ -226,6 +229,9 @@ class Agent:
         self.inbox: list[str] = []   # what the user sent while a turn runs: handed to the model between tool rounds
         self.events: list[str] = []  # notes from jobs that ended in the background: same hand-over as the inbox
         self.wake = asyncio.Event()  # set when a job note arrives: the UI runs wake_turn() if no turn is running
+        self.relay_hops = 0          # agent-to-agent turns since the user last typed here: rides on what this chat sends
+        self.mail = chatmail.Mailman(self, self._mail_in)   # other sessions' messages (chatmail.py); the UI starts its run()
+        self.tools.mail = self.mail
         self.jobs = Jobs(HOME / "jobs", self._job_done, getattr(hooks, "jobs_changed", None))
         self.tools.jobs, self.tools.bg_after = self.jobs, cfg.bg_after
         if hasattr(hooks, "todo"):
@@ -248,6 +254,7 @@ class Agent:
         self.gate_priority = "normal"   # a subagent's high / normal / low (X-Autogod-Priority)
         self.agents = Agents(self)   # the subagents this chat's agent tool started
         self.tools.agents = self.agents
+        self.link = None             # agent_link.AgentLink: the agent tool for a Claude seat, started on its first turn
         # prompt sizes of this session's newest real requests (prompt, prompt + reply): side_ready's "are we warm"
         self.recent_prompts: list[int] = []
         self.prefix_state: dict | None = None   # prefixlog: what the last real request looked like (hashes only)
@@ -385,12 +392,10 @@ class Agent:
         False when there was nothing to hand over."""
         if not (self.events or self.inbox):
             return False
-        if self.seat.provider != "local":         # an engine seat has no jobs of ours; only his words go on
-            self.events.clear()
-            if not self.inbox:
-                return False
+        if self.seat.provider != "local":         # an engine seat runs no jobs of ours, but its agents' notes go on
+            notes, self.events = self.events, []
             said, self.inbox = "\n\n".join(self.inbox), []
-            await self.turn(said)
+            await self.turn("\n\n".join([*([said] if said else []), *notes, *([WAKE_TEXT] if notes else [])]))
             return True
         await self.ready()
         self.snaps.start_turn()
@@ -401,6 +406,13 @@ class Agent:
         finally:
             await asyncio.to_thread(self.snaps.end_turn)
         return True
+
+    async def fleet_link(self) -> str:
+        """The address of this chat's fleet link (agent_link.py), started on the first Claude turn."""
+        if self.link is None:
+            from .agent_link import AgentLink
+            self.link = AgentLink(self)
+        return await self.link.start()
 
     def jobs_dir(self) -> Path:
         """Where this chat's job logs and its agents' reports go: ~/.autogod/jobs/<chat>/. One folder per chat, since
@@ -448,6 +460,19 @@ class Agent:
                     continue                 # the job ended without a note (stopped): look again
             await self.wake_turn()
         return []
+
+    def _mail_in(self, m: dict) -> None:
+        """Another session's message: a note for the model like a job's. It wakes the UI unless the chain of agents
+        answering each other has reached chatmail.HOP_CAP (the UI's mail_in hook says which)."""
+        hops = int(m.get("hops") or 0)
+        wakes = hops < chatmail.HOP_CAP
+        self.events.append(chatmail.note(m))
+        self.relay_hops = max(self.relay_hops, hops + 1)
+        if wakes:
+            self.wake.set()
+        fn = getattr(self.hooks, "mail_in", None)
+        if fn:
+            fn(m, wakes)
 
     def _job_done(self, job: Job) -> None:
         """A job that was in the background has ended: queue a note for the model and wake the UI."""
@@ -728,6 +753,8 @@ class Agent:
                   + self._tips_hint() + (f"\n\n{self.extra_prompt}" if self.extra_prompt else "")}
         schemas = [s for s in SCHEMAS if s["function"]["name"] not in self.tool_off] if self.tool_off else SCHEMAS
         tools = [*schemas, *([LOOK_SCHEMA] if see else []),
+                 *([HOME_SCHEMA] if self.tools.home is not None and "home" not in self.tool_off else []),
+                 *([MESSAGE_SCHEMA] if self.mail.on() and "message" not in self.tool_off else []),
                  *(self.tools.mcp.schemas(WHY) if self.tools.mcp is not None else [])]
         if self.tool_style == "qwen":
             tools = qwenstyle.shape(tools)
