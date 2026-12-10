@@ -1,14 +1,14 @@
-"""The calendar: Jack's Obsidian calendar (the Full Calendar plugin), read from his vault (Jack, 2026-11-18: "a calendar
-that pulls from your Obsidian calendar... you can manage your whole calendar from the harness itself").
+"""The calendar: your Obsidian calendar (the Full Calendar plugin), read from your vault (the idea: a calendar that
+pulls from your Obsidian calendar, so you can manage your whole calendar from the harness itself).
 
 The sources are the plugin's own list (`.obsidian/plugins/full-calendar-remastered/data.json`, calendarSources), so
 AUTOGOD shows what Obsidian shows. Only that list is read: the same file holds the plugin's Google login, which is
 never touched. Two kinds are read:
 - local: a folder of event notes, one per event, the plugin's front matter (`type: single` with date / endDate /
   allDay / startTime / endTime, `type: recurring` with daysOfWeek / startRecur / endRecur / startTime / endTime).
-  These are the ones AUTOGOD will write (Jack picked Obsidian event notes as the home calendar).
+  These are the ones AUTOGOD will write (Obsidian event notes are the home calendar).
 - ical: an .ics file in the vault, read-only. Only weekly repeats (RRULE FREQ=WEEKLY with BYDAY / UNTIL / COUNT /
-  INTERVAL, plus EXDATE): that is all his files use. Anything else is reported, never guessed.
+  INTERVAL, plus EXDATE): that is all the usual files use. Anything else is reported, never guessed.
 google sources need the plugin's login and are left out (said in `skipped`).
 
 No UI here: week() hands back the events of one week and every problem it met, so the page can say what it
@@ -47,10 +47,10 @@ DEADLINE_WORDS = ("due", "deadline", "exam", "quiz", "final", "do it now")
 
 
 def kind(e: Event) -> str:
-    """What an event is, for its colour and glyph (Jack, 2026-11-18: "color coded to whether it's an agentic job or just
-    my work or a deadline or something from [the school site]"): job (an AUTOGOD task), site.CAL_SCHOOL_KIND (its title
+    """What an event is, for its colour and glyph (color coded: an agentic job, plain work, a deadline, or something
+    from the school site): job (an AUTOGOD task), site.CAL_SCHOOL_KIND (its title
     names the school site: work handed in there; none when that is ""), deadline (due, exam, quiz, final, deadline),
-    class (a weekly repeat), mine (the rest: his own events)."""
+    class (a weekly repeat), mine (the rest: your own events)."""
     t = e.title.lower()
     if e.task:
         return "job"
@@ -184,7 +184,7 @@ def _lines(text: str) -> list[str]:
 
 def _when(key: str, value: str) -> tuple[date, time | None]:
     """DTSTART / DTEND / EXDATE as (day, time); time None for a VALUE=DATE. UTC (…Z) turns into this machine's
-    local time; a TZID time is taken as written (his files are all America/New_York, his own zone)."""
+    local time; a TZID time is taken as written (the files seen so far are all one zone, America/New_York)."""
     v = value.strip()
     if "VALUE=DATE" in key and "VALUE=DATE-TIME" not in key or len(v) == 8:
         return date(int(v[:4]), int(v[4:6]), int(v[6:8])), None
@@ -260,7 +260,7 @@ def _expand(ev: dict, name: str, lo: date, hi: date) -> list[Event]:
     return out
 
 
-# -- writing event notes (Jack picked Obsidian event notes as the home calendar, 2026-11-18) ------------------------
+# -- writing event notes (Obsidian event notes are the home calendar) ------------------------
 # New notes go to the plugin's first local calendar ("My Events"), in the plugin's own front matter, so Obsidian shows
 # them the same as one made there. A change rewrites the front matter only: the note's text and any key AUTOGOD does
 # not know about stay as they were. Times are written as "HH:MM" strings (quoted, or YAML reads 12:40 as a number).

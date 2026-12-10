@@ -10,6 +10,7 @@ from textual.widgets import Static
 from .. import __version__, smoke, subagents, tendrils
 from ..agent import Stats
 from ..banner import Banner
+from ..site import POOL_PORT
 from ..wallpaper import set_dark
 from . import chatbar
 from .chatbar import BarLine
@@ -166,7 +167,7 @@ class BarMixin:
                  f"AUTOGOD: v{__version__}",
                  f"Seat: {seat.id} ({seat.label}), model {(s.model or (st.model if st else '')) or 'unknown'}",
                  "Route: " + (f"the {seat.provider} CLI, effort {self.cfg.effort}" if seat.provider != "local"
-                              else "through the pool queue (:11540)" if ":11540" in seat.url else f"direct to {seat.url}")]
+                              else f"through the pool queue (:{POOL_PORT})" if POOL_PORT and f":{POOL_PORT}" in seat.url else f"direct to {seat.url}")]
         if n_ctx:
             lines.append(f"Context: {used:,} used of {n_ctx:,}, {max(0, n_ctx - used):,} tokens left"
                          + ("" if s.ctx_used or not used else " (a guess)"))

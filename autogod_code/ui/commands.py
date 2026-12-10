@@ -11,7 +11,7 @@ COMMANDS = [
     ("status", "", "this AUTOGOD at a glance: folder, brain, context, where the time went, and GPUs (with cluster_hosts)"),
     ("model", "", "pick the model or brain (keeps the conversation); its [★] buttons mark the favourites shift+tab cycles"),
     ("effort", "[level]", "how hard the Claude and Codex models think (default high); /effort alone shows what this one allows"),
-    ("update", "", "update this copy (needs update_command in config)"),
+    ("update", "", "update this copy (update_command in config; a copy the installer made runs it again)"),
     ("new", "", "start a fresh conversation"),
     ("incognito", "", "fresh conversation that is never saved or remembered; gone when you close"),
     ("resume", "[words]", "open an earlier conversation; with words, only the ones that mention them"),
@@ -36,13 +36,28 @@ COMMANDS = [
 KEYS = "enter sends · / commands · click anywhere to type · esc stops · ctrl+q quits"
 
 
-def menu_rows(typed: str):
+def shown(cfg=None) -> list:
+    """The commands this copy lists: /guide only on a family copy, /dreams only with a core (the core writes the dreams).
+    A stranger's first /help listed both, and neither could ever do anything there (2026-12-09 first-run test).
+    Typed in full they still answer."""
+    if cfg is None:
+        return COMMANDS
+    hide = set()
+    if not getattr(cfg, "family", False):
+        hide.add("guide")
+    if not getattr(cfg, "core_url", ""):
+        hide.add("dreams")
+    return [c for c in COMMANDS if c[0] not in hide]
+
+
+def menu_rows(typed: str, cfg=None):
     """Menu rows for what follows the slash: an exact name first, then names that start with it, then names that
     contain it."""
     q = typed.lower()
-    exact = [c for c in COMMANDS if c[0] == q]
-    first = [c for c in COMMANDS if c[0].startswith(q) and c not in exact]
-    return exact + first + [c for c in COMMANDS if q in c[0] and c not in exact and c not in first]
+    cmds = shown(cfg)
+    exact = [c for c in cmds if c[0] == q]
+    first = [c for c in cmds if c[0].startswith(q) and c not in exact]
+    return exact + first + [c for c in cmds if q in c[0] and c not in exact and c not in first]
 
 
 def menu_text(rows, sel: int, width: int) -> Text:
@@ -57,16 +72,18 @@ def menu_text(rows, sel: int, width: int) -> Text:
     return t
 
 
-def _help() -> str:
-    w = max(len(n) for n, _, _ in COMMANDS) + 1          # the longest name sets the column
-    lines = ["Commands:"] + [f"  /{n:<{w}} {d}" for n, _, d in COMMANDS] + [
+def _help(cfg=None) -> str:
+    cmds = shown(cfg)
+    w = max(len(n) for n, _, _ in cmds) + 1              # the longest name sets the column
+    lines = ["Commands:"] + [f"  /{n:<{w}} {d}" for n, _, d in cmds] + [
         "",
         "Keys: " + KEYS,
         "ctrl+c also stops a turn. Tool calls and thinking fold into one dim line (ran 3 commands, read 2 files): click it "
         "(or tab to it, enter) to open it, then click a card to unfold that one. ctrl+o opens or folds them all; "
         "ctrl+f jumps to the newest failure.",
         "/memory edits SOUL / MEMORY / CODING; a save applies on your next message.",
-        "write, edit and bash ask first: y approve · n deny · a allow for this session.",
+        "Reading, writing, editing and commands just run (/undo puts files back). A box asks first only when a rule "
+        "says why (deleting, pushing, outside the project, secrets): y approve · n deny · a allow for this session.",
         "The manual: /help <topic> (/help commands, /help keys, /help subagents). /guides lists every guide.",
     ]
     return "\n".join(lines)

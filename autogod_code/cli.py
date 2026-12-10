@@ -4,6 +4,8 @@ from __future__ import annotations
 import sys
 import time
 
+from .site import WEB_PORT
+
 T0 = time.perf_counter()
 
 USAGE = """AUTOGOD: a coding terminal for the models you run yourself
@@ -15,8 +17,8 @@ USAGE = """AUTOGOD: a coding terminal for the models you run yourself
 """
 # The server-side half (the web brain, the app window, phone mode, automations, the family pool) ships only in the
 # private build; the public release leaves those modules out, so their flags are listed only when they are here.
-SERVER_USAGE = """
-  autogod --web        the web brain: the site's server on :11560
+SERVER_USAGE = f"""
+  autogod --web        the web brain: the site's server{f' on :{WEB_PORT}' if WEB_PORT else ''}
   autogod --host       link this PC to the web brain as a host (the AUTOGOD app runs it)
   autogod --pair       connect this PC to a web brain account with the code from its /app page
   autogod --app        the desktop app: the site's page in a window, on this PC's own brain, offline

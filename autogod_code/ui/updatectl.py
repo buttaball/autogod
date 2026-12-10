@@ -5,7 +5,7 @@ import asyncio
 import os
 from typing import TYPE_CHECKING
 
-from .. import __version__, updater
+from .. import __version__, site, updater
 from .screens import Confirm
 
 if TYPE_CHECKING:
@@ -40,10 +40,13 @@ class UpdateCtl:
         """Nothing to repaint: the UPDATES panel went with the Control Center (2026-11-30), and the app owns that
         screen now. The update state itself still drives /update and the chat notes, so the callers stay."""
 
+    def command(self) -> object:
+        """config.yaml's update_command, else this build's default (site.py: the installer, on a copy it made)."""
+        return self.app.cfg.update_command or site.default_update_command()
+
     def start_update(self) -> None:
-        if not updater.split_command(self.app.cfg.update_command):
-            self.app.chat_note("This machine is the source: there is nothing to update from. "
-                           "(update_command in config.yaml sets one.)")
+        if not updater.split_command(self.command()):
+            self.app.chat_note(site.UPDATE_BY_HAND)
             return
         if self.state.status == "updating":
             return
@@ -53,7 +56,7 @@ class UpdateCtl:
 
     async def _update_job(self) -> None:
         st = self.state
-        ok, text = await asyncio.to_thread(updater.run_update, self.app.cfg.update_command)
+        ok, text = await asyncio.to_thread(updater.run_update, self.command())
         if not ok:
             st.status, st.message = "failed", text
             self.changed()

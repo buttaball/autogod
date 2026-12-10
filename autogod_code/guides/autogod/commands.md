@@ -6,9 +6,9 @@ Type / in the chat bar to see the list (up/down, enter runs, tab completes, esc 
 - /status: this AUTOGOD at a glance: the working folder, version, brain and model, context room, memory folder; where the time went (the last launch and the last answer's first word, step by step); and, when `cluster_hosts` is set in config.yaml, GPU load, memory, temperature and power on every machine.
 - /model: pick the brain: a local card, or a cloud model (Claude, GPT through Codex) when its CLI is installed and logged in. f marks favourites, the ones shift+tab cycles. The conversation comes along; a switch to a cloud model asks first, and an incognito chat never goes to one.
 - /effort: how hard a cloud model thinks (low to max, ultra on some GPT models). Default high. Local models have no effort setting. /effort shows the choices, /effort max sets one.
-- Settings: the terminal has no /settings. This copy's settings are in ~/.autogod/config.yaml; SETTINGS in the AUTOGOD app (autogod.org, or the AUTOGOD App on this PC) covers the core server's, when you run one.
+- Settings: the terminal has no /settings. This copy's settings are in ~/.autogod/config.yaml.
 - /update: update this copy. Needs update_command in config.yaml.
-- Scheduled jobs (automations) are on the AUTOMATIONS and CALENDAR pages of the AUTOGOD app (autogod.org, or the AUTOGOD App on this PC).
+- Scheduled jobs (automations) run on a server and are not part of this release.
 - /new: start a fresh conversation (not while a turn is running; esc first). A clean chat is faster.
 - /incognito: a fresh conversation that is never saved and never offered for memory. It is gone when you close it (not while a turn is running).
 - /resume: open an earlier conversation from a list.

@@ -19,7 +19,8 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/jackdavisonpowell-eng/autogod/main/install/install.ps1 | iex
 ```
 
-Then open a project folder and type `autogod`.
+Then open a project folder and type `autogod`. The first launch shows the rules and asks you to type your name to
+agree; it stays on your machine (`~/.autogod/launch_agreement.json`) and is asked again only if the rules change.
 
 ## Why it exists
 
@@ -48,11 +49,12 @@ AUTOGOD is written the other way around, starting from a local model on real har
   branch, and the main brain merges the result. `/agents` shows them; `/agent N` lets you watch one or talk to it.
 - **Undo anything.** `/undo` puts back the files the last turn changed. `/rewind` (or Esc Esc) cuts the chat back to
   an earlier message so you can say it differently.
-- **Approvals that mean something.** Writes, edits and commands ask first unless you turn on auto. Some things always
-  ask no matter what: pushing to a remote you don't own, deleting outside the project, reaching for secrets.
-  `blocked_paths` are folders no tool can ever touch.
-- **Memory you can read.** `SOUL.md`, `MEMORY.md` and `CODING.md` in a folder you choose become the system prompt,
-  read fresh every turn. Edit them with `/memory` or any text editor. Projects can carry their own `AUTOGOD.md`,
+- **Approvals that mean something.** Ordinary work in your project just runs: reading, writing, editing, running
+  commands (and `/undo` puts the files back). A box asks first only when a rule gives a reason, shown on the box:
+  deleting or anything else that can't be undone, pushing to a remote you don't own, writing outside the project,
+  reaching for secrets, sending or spending. `blocked_paths` are folders no tool can ever touch.
+- **Memory you can read.** `SOUL.md`, `MEMORY.md` and `CODING.md` in a folder you choose (`~/AUTOGOD`, made on the
+  first run; `memory_dir` in `config.yaml` moves it) become the system prompt, read fresh every turn. Edit them with `/memory` or any text editor. Projects can carry their own `AUTOGOD.md`,
   `AGENTS.md` or `CLAUDE.md`.
 - **It learns your setup.** The brain writes short guides for itself when it figures something out, and `/guides`
   shows every one with its history, so you can see what it learned and undo it.
@@ -69,7 +71,9 @@ AUTOGOD is written the other way around, starting from a local model on real har
 
 ## Connect a model
 
-The first run writes `~/.autogod/config.yaml`. Each model server is a seat:
+The first run writes `~/.autogod/config.yaml`. Each model server is a seat. If nothing answers on llama-server's
+port (8080) but Ollama is running, the first seat points at Ollama and uses its first chat model; add `model:` to
+pick another (`ollama list` shows them). `/status` shows which seat, model and context window you are on.
 
 ```yaml
 default_seat: local
@@ -99,7 +103,7 @@ Models that do well: anything with solid tool calling and thinking, like the Qwe
 instructions and tools are about 6,500 tokens before your first message, so use a context of 16K at the very least
 and 64K or more for real projects (`-c 65536` on llama-server). **Ollama users:** Ollama's default window is small
 and it cuts off anything longer without saying so. Start it with `OLLAMA_CONTEXT_LENGTH=32768 ollama serve` (or set
-`num_ctx` in a Modelfile) and put the same number in the seat's `context:`.
+`num_ctx` in a Modelfile). AUTOGOD reads the window Ollama really loaded and warns in the chat when it is under 16K.
 
 ## Commands
 
@@ -118,11 +122,9 @@ and it cuts off anything longer without saying so. Start it with `OLLAMA_CONTEXT
 
 ## Updating
 
-Run the install line again. To make `/update` do it from inside the app, put the same line in `config.yaml`:
-
-```yaml
-update_command: ["sh", "-c", "curl -fsSL https://raw.githubusercontent.com/jackdavisonpowell-eng/autogod/main/install/install.sh | sh"]
-```
+Type `/update`. On Linux and macOS it runs the install line again for you, into the same folders, and offers a
+restart. On Windows, close AUTOGOD and run the PowerShell line again. To make `/update` run something else, set
+`update_command` in `config.yaml`.
 
 ## Building from source
 

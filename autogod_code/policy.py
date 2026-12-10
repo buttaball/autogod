@@ -34,8 +34,14 @@ SECRET_PATTERNS = [
     "id_ecdsa*", "id_dsa*", "*token*", ".netrc", "credentials*", "*.secret", "*secrets*",
     ".git-credentials", ".npmrc", ".pypirc", ".pgpass", ".bash_history", ".zsh_history", "authorized_keys",
     "kubeconfig", "*.tfstate", "*.tfstate.*", "application_default_credentials.json", "service-account*.json",
+    # browser profiles: saved passwords, cookies and the key that unlocks them
+    "login data", "login data for account", "cookies", "cookies.sqlite*", "cookies.txt", "logins.json", "key3.db",
+    "key4.db", "signons.sqlite", "local state", "web data", "*.keyring", "*.keystore", "*.jks", ".htpasswd",
 ]
-SECRET_DIRS = {"vaultwarden", ".ssh", ".gnupg", ".kube", ".aws"}
+SECRET_DIRS = {"vaultwarden", ".ssh", ".gnupg", ".kube", ".aws", ".azure", ".docker", ".password-store", "keyrings"}
+# app logins kept in files with ordinary names (gh's hosts.yml holds the GitHub token); matched on the end of the path
+SECRET_TAILS = ("/.config/gh/hosts.yml", "/.config/hub", "/.config/rclone/rclone.conf", "/.codex/auth.json",
+                "/.config/gcloud/", "/.config/github-copilot/", "/.local/share/keyrings/", "/.netrc")
 SEGMENT = "@@seg:"     # marks a needle that is only a folder name, matched as a path segment
 GENERIC_NAMES = {"outputs", "output", "prompts", "images", "data", "app", "root", "auto", "videos"}
 
@@ -163,7 +169,13 @@ class Policy:
         name = p.name.lower()
         if any(fnmatch.fnmatch(name, pat.lower()) for pat in self.secret):
             return True
-        return any(part.lower() in SECRET_DIRS or "vaultwarden" in part.lower() for part in p.parts)
+        if any(part.lower() in SECRET_DIRS or "vaultwarden" in part.lower() for part in p.parts):
+            return True
+        tail = str(p).replace("\\", "/").lower()
+        if any(tail.endswith(t) or (t.endswith("/") and t in tail + "/") for t in SECRET_TAILS):
+            return True
+        keys = Path(os.environ.get("AUTOGOD_HOME") or (Path.home() / ".autogod")) / "keys"     # the model servers' keys
+        return under(p, keys)
 
     def outside(self, p: Path) -> bool:
         return not under(p, self.project)

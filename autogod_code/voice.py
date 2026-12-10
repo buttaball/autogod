@@ -194,6 +194,15 @@ class Hold:
             self.times = [t]
         return "first" if len(self.times) == 1 else "typing"
 
+    def other(self) -> bool:
+        """Any key but space. Key repeat sends nothing between its spaces, so spaces with letters between them are
+        typing, however fast they came (2026-12-09: a fast "add a flag" became a hold and lost the words between).
+        True when it ended a run of spaces that was not yet a hold."""
+        if self.holding or not self.times:
+            return False
+        self.times = []
+        return True
+
     def let_go(self, now: float) -> bool:
         return self.holding and bool(self.times) and now - self.times[-1] > self.RELEASE
 

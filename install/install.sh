@@ -6,7 +6,7 @@
 set -eu
 
 REPO="${AUTOGOD_REPO:-https://github.com/jackdavisonpowell-eng/autogod}"
-REF="${AUTOGOD_REF:-v1.0.1}"
+REF="${AUTOGOD_REF:-v1.0.2}"
 HOME_DIR="${AUTOGOD_INSTALL_DIR:-$HOME/.local/share/autogod}"
 BIN_DIR="${AUTOGOD_BIN_DIR:-$HOME/.local/bin}"
 

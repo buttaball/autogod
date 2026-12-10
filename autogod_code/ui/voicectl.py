@@ -63,6 +63,12 @@ class VoiceCtl:
         self.app.draw_placeholder()
         return True
 
+    def other_key(self) -> None:
+        """Any other key in the chat bar: the spaces before it were typing, not a hold. A mic opened on the first
+        press is closed again, as a tap would close it."""
+        if self.hold.other():
+            self._talk_drop()
+
     def _talk_open(self) -> bool:
         self._talk_gen += 1
         gen = self._talk_gen

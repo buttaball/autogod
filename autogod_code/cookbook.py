@@ -21,12 +21,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import config
+from .site import COOKBOOK_RAM_SHARE
 
 MIN_VRAM_GB = 8.0          # below this nothing is offered (Jack, 2026-11-18: "it requires 8 gigabytes of VRAM or more")
 HEADROOM_GB = 2.0          # VRAM kept free for the context cache and the runtime
-RAM_SHARE = 0.6            # of the RAM a model may take. Set so the two real setups come out as they run: the
-                           # big GPU server (V100 32 GB, 32 GB RAM) and the gaming PC (12 GB, 64 GB) both run the 125B
-                           # at IQ3_XXS, and IQ3_S needs about 64 GB of RAM on the GPU server (its RAM is the ceiling)
+RAM_SHARE = COOKBOOK_RAM_SHARE   # of the RAM a model may take (the calibration is in site.py)
 GIB = 1024 ** 3            # every size here is GiB, the unit cards and RAM are sold in
 
 # (name, bits per weight): llama.cpp's own figures, Q3 and up only, smallest first

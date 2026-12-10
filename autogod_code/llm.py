@@ -56,6 +56,28 @@ log = logging.getLogger("autogod.llm")
 PREEMPT_WAITS = (2.0, 4.0, 8.0)      # seconds before retry 1, 2, 3 of a preempted agent request
 
 
+def first_chat_model(listed: list) -> dict:
+    """The model a seat with no `model:` asks for: the server's first one that is not an embedding model. Ollama lists
+    every model it holds, newest first, and an embedding model there can only fail a chat (2026-12-09 first-run test)."""
+    for d in listed:
+        if isinstance(d, dict) and "embed" not in str(d.get("id", "")).lower():
+            return d
+    return listed[0] if listed else {}
+
+
+SMALL_WINDOW = 16384     # below this the instructions and tools (~6,500 tokens) leave almost no room for the work
+
+
+def small_window_note(label: str, model: str, n_ctx: int) -> str:
+    """The warning for a seat whose server runs the model in a window too small for AUTOGOD ("" when it is fine)."""
+    if not n_ctx or n_ctx >= SMALL_WINDOW:
+        return ""
+    return (f"{label} runs {model or 'its model'} with a {n_ctx:,}-token context window. AUTOGOD's instructions and "
+            f"tools alone are about 6,500 tokens, and a server cuts what does not fit without saying so, so the model "
+            f"loses its instructions. Give it 32K or more: for Ollama, start it with OLLAMA_CONTEXT_LENGTH=32768 "
+            f"(or set num_ctx in a Modelfile); for llama-server, -c 32768.")
+
+
 def ctx_label(n: int) -> str:
     if not n:
         return "unknown"
@@ -310,7 +332,7 @@ class Client:
             r = await self.http().get(seat.url + "/models", headers=h, timeout=3.0)
             r.raise_for_status()
             listed = r.json().get("data") or [{}]
-            data = listed[0]
+            data = first_chat_model(listed)
             if seat.model:              # config names one of several (Ollama, LM Studio): ask for that one
                 data = next((d for d in listed if d.get("id") in (seat.model, seat.model + ":latest")), None)
                 if data is None:
@@ -341,6 +363,8 @@ class Client:
             # is asleep. Such a server loads on demand by its own design; calling it DOWN made every one unusable.
             # A /props that failed any other way (timeout, 500) still means "can't tell", which stays DOWN.
             other_server = no_props and loaded is None and "meta" not in data
+            if other_server and not st.n_ctx:
+                st.n_ctx = await self._ollama_window(seat, h, st.model)
             st.n_ctx = st.n_ctx or seat.context
             if other_server:
                 st.status = "UP"
@@ -366,6 +390,20 @@ class Client:
                 st.card_down = st.note
         self.state[seat.id] = st
         return st
+
+    async def _ollama_window(self, seat: Seat, h: dict, model: str) -> int:
+        """Ollama's /api/ps: the window it really loaded the model with (its OpenAI side never says). 0 when this is
+        not Ollama, or the model is not loaded yet. Read-only: it never loads anything."""
+        try:
+            r = await self.http().get(seat.root + "/api/ps", headers=h, timeout=2.0)
+            if r.status_code != 200:
+                return 0
+            for m in r.json().get("models") or []:
+                if model and model in (m.get("name"), m.get("model")):
+                    return int(m.get("context_length") or 0)
+        except Exception:       # noqa: BLE001 - not Ollama, or no answer: the window stays unknown
+            pass
+        return 0
 
     async def test(self, seat: Seat, key: str | None = None) -> tuple[str, str]:
         """The /settings Test button: ("ok" | "asleep" | "bad", one plain sentence saying exactly what happened).

@@ -74,7 +74,7 @@ class CommandsMixin:
                 ok, text = guides.topic(self.cfg.memory_dir, arg, self.agent.tools.policy.blocked_file)
                 self.chat_note(text, "info" if ok else "warn")
             else:
-                self.chat_note(_help())
+                self.chat_note(_help(self.cfg))
         elif name == "model":
             self.pick_seat()
         elif name == "effort":

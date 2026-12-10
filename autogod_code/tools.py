@@ -1,7 +1,7 @@
 """The model's tools, one t_<name> method each (read, list, grep, write, edit, bash, web, vault, agents, ...).
 
-read / list / grep run without asking (secret files excepted). write / edit / bash ask first:
-approve, deny, or allow for this session. Blocked paths are refused before anything else.
+Every tool just runs unless a rule gives a reason to ask (danger.py: can't be undone, outside the project, a secret
+file...); then it asks: approve, deny, or allow that reason for this session. Blocked paths are refused before anything else.
 """
 from __future__ import annotations
 
@@ -765,7 +765,7 @@ class Tools:
         warn = "OUTSIDE PROJECT" if self.policy.outside(p) else ""
         if self.policy.is_secret(p):
             warn = (warn + " · " if warn else "") + "SECRET FILE"
-        if ".git" in p.parts:                 # hooks and config run programs on the next git command
+        if ".git" in (x.lower() for x in p.parts):    # hooks and config run programs on the next git command
             warn = (warn + " · " if warn else "") + "GIT HOOKS/CONFIG"
         if self.strict and p.is_file() and (why := self._stale(p, rel, "overwrite")):
             return Result(why, False, "FAILED", head)
@@ -887,7 +887,7 @@ class Tools:
         warn = "OUTSIDE PROJECT" if self.policy.outside(p) else ""
         if self.policy.is_secret(p):
             warn = (warn + " · " if warn else "") + "SECRET FILE"
-        if ".git" in p.parts:                 # hooks and config run programs on the next git command
+        if ".git" in (x.lower() for x in p.parts):    # hooks and config run programs on the next git command
             warn = (warn + " · " if warn else "") + "GIT HOOKS/CONFIG"
         d = await self._approve("edit", head, f"{p}\n\n" + preview, warn)
         if d != "yes":

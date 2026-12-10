@@ -105,7 +105,8 @@ recap_after: 300
 
 # The update command (/update, and the UPDATES part of /settings). update_command is a local command run on THIS
 # machine, with no shell, in the folder this copy lives in, to bring this copy up to date: a plain command line, or a
-# YAML list. Leave it empty when this machine is the source: there is nothing to update then.
+# YAML list. Empty = the default: a copy the one-line installer made runs the installer again (Linux and macOS);
+# anything else has nothing to run, and /update says how to update by hand.
 # update_check_command (optional) prints the newest version id; when it differs from this copy's id, /settings says
 # "update ready". It is checked once at start, in the background.
 # The program itself opens no connection for updates. It only runs these two commands, which may use ssh or git;

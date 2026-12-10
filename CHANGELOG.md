@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.2 (2026-12-09)
+
+- Pasting one line into the prompt no longer sends it twice (every Linux and macOS terminal paste hit this).
+- Fast typing no longer loses words: quick spaces were read as hold-to-talk.
+- Thinking from Ollama and vLLM models now shows.
+- The Ollama context window is read from Ollama, with a warning under 16K (stock Ollama silently cuts long
+  prompts to about 2K tokens).
+- Embedding models can no longer be picked as the brain.
+- `/update` re-runs the installer. README and `/help` now match what asks before it runs.
+- Approvals: about 250 more kinds of shell lines now ask first, among them reads of secret files, git hooks and
+  config tricks, uploads through cloud CLIs, `sudo -u` / `xargs` wrappers, network listeners and tunnels,
+  inline code (`python -c`, `node -e`), installs from URLs, quoting and variable tricks. Everyday commands
+  still run without asking.
+- Help pages no longer point at the author's own web app.
+
 ## 1.0.1 (2026-12-09)
 
 - Safer approvals: shell lines that send data out (`curl host/$(whoami)`, `curl -d @file`, DNS lookups built from

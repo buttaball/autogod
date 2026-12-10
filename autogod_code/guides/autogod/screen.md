@@ -14,7 +14,7 @@ The window is one column: the chat, the chat bar, and under the bar a tray that 
 - Click it to drop it down (`▾`): the plan as checkboxes (`[x]` done, `[>]` in progress, `[ ]` to do; a long plan shows a window of it and `+N more`), then one line per agent (see the subagents page). Click an agent's line to open its chat. Click the top row again to fold it.
 
 ## The AUTOGOD app
-The terminal has no Control Center. Its old pages live in the AUTOGOD app (autogod.org, or the AUTOGOD App on this PC): HOME, AUTOMATIONS, CALENDAR, MODELS (with the cookbook), MEMORY and SETTINGS. This terminal's own settings are in ~/.autogod/config.yaml.
+The terminal has no Control Center, and this release has no separate app. This terminal's own settings are in ~/.autogod/config.yaml.
 
 ## Chat
 - Tool cards: one per tool call (what, status, a short result). Between two things AUTOGOD says, they are hidden behind one dim fold line; click it or press enter to open them. Unfolded, the `for:` line says why the tool ran. How the update lines, fold line and live line read: see the how-it-shows-its-work page.

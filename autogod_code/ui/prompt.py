@@ -337,7 +337,7 @@ class PromptInput(TextArea):
             self.at_open = False
         elif v.startswith("/") and " " not in v:
             self.recalled = None
-            self.rows = menu_rows(v[1:])
+            self.rows = menu_rows(v[1:], getattr(self.app, "cfg", None))
             self.sel = 0           # every new filter starts on its first row: the exact name when there is one
             self.menu_open = bool(self.rows)
         else:
@@ -401,25 +401,29 @@ class PromptInput(TextArea):
         self.replace("@" + path + ("" if path.endswith("/") else " "), (row, self.at_start), (row, col))
 
     async def _on_paste(self, event: events.Paste) -> None:
-        text = event.text.replace("\r\n", "\n")
-        if not text.strip():                  # ctrl+v with a screenshot copied: the terminal sends an empty paste
+        if await self._paste_special(event.text):
             event.stop()
+            event.prevent_default()           # or TextArea's own paste handler types it in as well
+        # Else a one-line paste: TextArea._on_paste types it. Textual calls every class's handler down the MRO, so
+        # calling super() here too typed every terminal paste twice (2026-12-09 first-run test).
+
+    async def _paste_special(self, raw: str) -> bool:
+        """The pastes that are not plain typing: a screenshot (empty paste), dropped files, several lines. True when
+        it took the paste; False leaves a one-line paste to be typed in."""
+        text = raw.replace("\r\n", "\n")
+        if not text.strip():                  # ctrl+v with a screenshot copied: the terminal sends an empty paste
             await self.paste_image()
-            return
+            return True
         dropped = self.app.dropped_files(text)
         if dropped:                           # files dragged in from Explorer: attach them, don't type their paths
-            event.stop()
-            event.prevent_default()           # or TextArea's own paste handler types the paths in as well
             self.app._attach_paths(dropped)
-            return
+            return True
         if "\n" in text.strip("\n"):
             self.pastes.append(text)
             n = text.strip("\n").count("\n") + 1
             self.insert_text_at_cursor(f"[paste {len(self.pastes)}: {n} lines]")
-            event.stop()
-            event.prevent_default()           # or TextArea's own handler types the whole paste in after the label
-            return
-        await super()._on_paste(event)
+            return True
+        return False
 
     def expand_paste(self, value: str) -> tuple[str, str]:
         """(what the agent gets, what the chat shows): pastes go in whole in both; [image N] stays in the chat and
@@ -542,6 +546,8 @@ class PromptInput(TextArea):
             event.stop()
             event.prevent_default()
             return
+        if event.key != "space" and (vc := getattr(self.app, "voice", None)) is not None:
+            vc.other_key()                    # a letter between spaces: they were typed, never a hold
         if event.key == "space" and not self.menu_open and self.app.voice.space_down():   # held space = talking
             event.stop()
             event.prevent_default()
@@ -562,7 +568,8 @@ class PromptInput(TextArea):
             if text:
                 event.stop()
                 event.prevent_default()
-                await self._on_paste(events.Paste(text))            # the same road a terminal paste takes
+                if not await self._paste_special(text):      # the same road a terminal paste takes
+                    self.insert_text_at_cursor(text)
                 return
         if event.key == "enter":
             event.stop()

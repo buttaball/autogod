@@ -24,7 +24,7 @@ from .gitrec import head_of as git_head, orient as git_orient, record as git_rec
 from .fitchat import cut_text, fit, is_overflow, overflow_numbers, tok, trim_msg
 from .jobs import Jobs, Job
 from .messages import EMPTY_NUDGE, EVENT_TAG, WAKE_TEXT, _is_real_user_turn, scrub_invisible
-from .llm import CardDown, Client, SeatDown, SeatState
+from .llm import CardDown, Client, SeatDown, SeatState, small_window_note
 from .policy import IMAGE_EXT, Policy, resolve
 from .prompt import stamp, system_prompt
 from .prompts import COMPACT_PROMPT, MEMORY_PROMPT, PREDICT_PROMPT, RECAP_PROMPT, TITLE_PROMPT   # moved to prompts.py
@@ -242,6 +242,7 @@ class Agent:
         self.stats = Stats()
         self.live_tokens = 0          # tokens written this turn so far (thinking + answer, every round); the app zeroes it at turn start
         self.warned = False
+        self.small_warned: tuple = ()    # (seat id, window) last warned as too small: once each, not every turn
         self._bg_down: set[str] = set()   # background helpers (title, predict...) that failed last time: one notice per kind
         self.compact_stuck = False   # an auto compact found nothing to squash or failed: fall back to the warning
         self.last_finish = ""        # finish_reason of the newest reply
@@ -301,6 +302,10 @@ class Agent:
                 raise CardDown(st.card_down)
             raise SeatDown(f"{seat.label} is {st.status} ({st.note or 'unreachable'}). Pick another with /model.")
         self.stats.seat, self.stats.model, self.stats.n_ctx = seat.label, st.model, st.n_ctx or self.stats.n_ctx
+        if seat.provider == "local" and (note := small_window_note(seat.label, st.model, st.n_ctx)) \
+                and self.small_warned != (seat.id, st.n_ctx):
+            self.small_warned = (seat.id, st.n_ctx)
+            self.hooks.notice(note, "warn")
         return st
 
     # -- one user turn -------------------------------------------------------------------------
@@ -990,14 +995,16 @@ class Agent:
                     continue
                 # Strata's first chunk (role only) comes at once, before the read: only real words end the line
                 if line is not None and any(c.get("finish_reason") or any((c.get("delta") or {}).get(k) for k in
-                                            ("reasoning_content", "content", "tool_calls")) for c in ch.get("choices") or []):
+                                            ("reasoning_content", "reasoning", "content", "tool_calls")) for c in ch.get("choices") or []):
                     line.cancel()             # the answer started: the place in line is over
                     line = None
                 for c in ch.get("choices") or []:
                     d = c.get("delta") or {}
                     if c.get("finish_reason"):
                         self.last_finish = c["finish_reason"]
-                    r, t, tcs = d.get("reasoning_content"), d.get("content"), d.get("tool_calls")
+                    # Thinking is reasoning_content on llama.cpp, but reasoning on Ollama and vLLM: read either, or an
+                    # Ollama chat showed nothing at all while the model thought (2026-12-09 first-run test).
+                    r, t, tcs = d.get("reasoning_content") or d.get("reasoning"), d.get("content"), d.get("tool_calls")
                     if (r or t or tcs) and first is None:
                         first = time.perf_counter() - t0
                         timeline.mark("turn", "first token", self)

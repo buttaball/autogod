@@ -15,7 +15,7 @@ from autogod_code.subagents import Agents
 
 DOWN = {"error": {"type": "card_down", "card": "fast",
                   "message": "card fast is off (optional card, the pool never wakes it)"}}
-POOL = "http://pool.invalid:11540"
+POOL = "http://pool.invalid:9000"
 
 
 def seats(*names):
