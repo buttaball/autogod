@@ -1,10 +1,10 @@
-"""The live 'still going' line at the bottom of the chat during a turn, bare facts only: the brain wave, what he is
+"""The live 'still going' line at the bottom of the chat during a turn, bare facts only: the brain wave, what they are
 doing right now (thinking, writing, running the tests, editing app.py), the time so far, the tokens written this turn,
 and the place in line while it waits at the gate. When the turn ends the wave goes flat: 'Done 1m 5s' (or Stopped /
 Failed).
 
 A turn still going after TIP_AFTER seconds grows a second row under it, `└ Tip: ...`, one way to drive the harness
-(Jack, 2026-11-16). The facts line itself stays bare: the tip is its own row and never joins it."""
+The facts line itself stays bare: the tip is its own row and never joins it."""
 from __future__ import annotations
 
 import random
@@ -18,7 +18,7 @@ from .widgets import ACCENT, DIM, INK, MUTED
 
 FLAT = "⣀⣀⣀⣀⣀⣀"          # the wave at rest, once the turn ends
 
-# One line under the working line while he waits, teaching the harness itself (Jack, 2026-11-16, pointing at the
+# One line under the working line while they wait, teaching the harness itself (pointing at the
 # same thing in Claude Code). Every line is cut from the guides AUTOGOD already ships: guides/autogod/tips.md,
 # keys.md and commands.md are the long form, these are the one-row version. Nothing here that is not in them.
 TIPS = (
@@ -80,6 +80,7 @@ class Working(Static):
         self.live = True
         self.frame = 0
         self.tip = _take_tip()      # this turn's tip, shown under the line once the turn is TIP_AFTER seconds old
+        self.spare = False          # the tip's row is held (blank) before and after it shows: the chat above never moves
         self.redraw()
 
     def tick(self, frame: int) -> bool:
@@ -99,6 +100,8 @@ class Working(Static):
         t.append(took(time.perf_counter() - self.t0), style=MUTED)
         if extra:
             t.append(f" · {extra}", style=DIM)
+        if self.spare:
+            t.append("\n ")                 # the tip's row stays, empty: the lines above do not drop a row when the turn ends
         self.update(t)
 
     def redraw(self) -> None:
@@ -107,7 +110,7 @@ class Working(Static):
         t = Text(no_wrap=True, overflow="ellipsis")
         t.append(wave(self.frame) + " ", style=f"bold {ACCENT}")
         app = self.app if self.is_attached else None
-        t.append(doing(app), style=f"bold {INK}")       # bare facts only (Jack, 2026-11-11): no machine, no small print
+        t.append(doing(app), style=f"bold {INK}")       # bare facts only: no machine, no small print
         t.append(f"  {took(time.perf_counter() - self.t0)}", style=MUTED)
         count = tokens_text(getattr(getattr(app, "agent", None), "live_tokens", 0))
         if count:
@@ -121,14 +124,18 @@ class Working(Static):
             stuck = next((w for k, w in STUCK if phase.startswith(k) or k in phase), "")
             if stuck:
                 t.append(f"  {stuck}", style=f"bold {INK}")
-        if self.tip and not getattr(app, "shot", False) and time.perf_counter() - self.t0 >= TIP_AFTER:
-            t.append("\n└ ", style=DIM)          # its own row, like the facts line's small print never is
-            t.append(f"Tip: {self.tip}", style=MUTED)   # MUTED, not DIM: DIM vanishes into the smoke
+        if self.tip and not getattr(app, "shot", False):
+            self.spare = True
+            if time.perf_counter() - self.t0 >= TIP_AFTER:
+                t.append("\n└ ", style=DIM)          # its own row, like the facts line's small print never is
+                t.append(f"Tip: {self.tip}", style=MUTED)   # MUTED, not DIM: DIM vanishes into the smoke
+            else:
+                t.append("\n ")                   # the row is held from the first frame, so the tip never shoves the chat up
         self.update(t)
 
 
 def doing(app) -> str:
-    """What he is doing right now, in plain words: the running card's own title (`running the chat bar tests`,
+    """What they are doing right now, in plain words: the running card's own title (`running the chat bar tests`,
     `editing app.py`), else the phase (`writing`, `waiting for you`), else `thinking`."""
     phase = str(getattr(app, "phase", "") or "")
     if phase.startswith("running "):

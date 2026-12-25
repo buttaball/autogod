@@ -1,5 +1,5 @@
 """The one door: every reader of a saved or live tool call goes through qwenstyle.call, so Qwen Code's names
-(read_file, run_shell_command, todo_write...) never reach code that checks for read, bash or todo (Jack, 2026-11-18)."""
+(read_file, run_shell_command, todo_write...) never reach code that checks for read, bash or todo."""
 import json
 import re
 from pathlib import Path

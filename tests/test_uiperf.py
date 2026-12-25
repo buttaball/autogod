@@ -1,4 +1,4 @@
-"""Less work for the same pixels (2026-11-21): the chat bar, the fold line and the thinking strip."""
+"""Less work for the same pixels: the chat bar, the fold line and the thinking strip."""
 import asyncio
 import json
 
@@ -111,7 +111,7 @@ def test_a_thinking_strip_hidden_in_a_closed_fold_skips_its_ticks_and_is_right_w
                 for i in range(10):
                     assert th.tick(i) is True                         # still live, so the timer keeps it
                 assert not drawn                                      # but nothing is drawn while nobody can see it
-                f.toggle()                                            # he opens the fold
+                f.toggle()                                            # they open the fold
                 assert th.display and drawn
                 assert "thinking" in str(th.render())
                 th.tick(11)
@@ -155,7 +155,7 @@ def test_dragging_the_window_redraws_the_answers_on_screen_now_and_the_rest_once
             waiting = [a for a in answers if a.md_later is not None]
             assert seen and waiting
             now = {a.md_w for a in seen}
-            assert len(now) == 1 and max(now) < min(start)   # what he can see is already redrawn at the new width
+            assert len(now) == 1 and max(now) < min(start)   # what they can see is already redrawn at the new width
             assert not set(seen) & set(waiting)
             assert min(a.md_w for a in waiting) > max(now)   # the far ends of the chat have not been yet
             first, last = waiting[0], seen[-1]

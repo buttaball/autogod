@@ -1,0 +1,22 @@
+GNOME on Wayland. Open windows: Opera GX: Harbor Weekly - Opera; ptyxis: Terminal
+Focused: Opera GX: Harbor Weekly - Opera
+Its app: Opera GX
+-- in that window --
+[100] page tab 'Harbor Weekly' (selected)
+[101] button 'New tab'
+[102] button 'Search tabs'
+[103] button 'Back'
+[104] button 'Forward' (disabled)
+[105] button 'Reload'
+[106] entry "Address bar = ''"
+[107] entry "Address field = 'https://harbor.example.net/story'"
+[108] button 'Add to bookmarks'
+[109] button 'Downloads'
+[110] dialog 'Get our newsletter'
+[111] entry "Your email = ''"
+[112] button 'Subscribe'
+[113] button 'Close'
+[114] link 'No thanks, keep reading'
+[115] heading 'New ferry schedule announced'
+    The morning boat now leaves at 7:15.
+[116] link 'Full timetable'

@@ -5,6 +5,7 @@ the Bearer key in KEYS/<seat-id>.key. Every network step fails soft: offline mea
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import secrets
@@ -50,6 +51,8 @@ def _request(url: str, key: str, body: dict | None, timeout: float) -> tuple[int
     except urllib.error.HTTPError as e:
         with e:                                  # the error holds the reply's socket: close it once read
             status, raw = e.code, e.read()
+    except http.client.HTTPException as e:       # cut off half way, or not HTTP at all: the same as not reachable
+        raise OSError(f"the pool at {url} broke off ({type(e).__name__})") from e
     try:
         out = json.loads(raw.decode("utf-8") or "{}")      # an empty body is {}
     except ValueError as e:
@@ -65,6 +68,9 @@ def join(name: str) -> int:
     seat = seat_of(cfg)
     if seat is None:
         print("No default seat is set in the config.")
+        return 1
+    if seat.error:                # the privacy gate refused its address: the key and this PC's name stay here
+        print(f"The default seat can't be used: {seat.error}")
         return 1
     if not read_key(seat):
         try:
@@ -157,12 +163,12 @@ def startup(cfg) -> int | None:
     """Run before the app. Returns an exit code to stop with, or None to carry on. Does nothing unless family."""
     if not cfg.family:
         return None
-    first_pass = not os.environ.get(REEXEC_ENV)
+    first_pass = not os.environ.pop(REEXEC_ENV, None)     # popped: the next open checks for updates again
     if first_pass and update(cfg.update_branch):
         _restart()
         return None
     seat = seat_of(cfg)
-    if seat is None:
+    if seat is None or seat.error:    # an address the privacy gate refused is never sent the key (the app says why)
         return None
     key = read_key(seat)
     if not key:

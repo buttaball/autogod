@@ -36,7 +36,8 @@ def agent(tmp_path, monkeypatch):
     a.session = Session(tmp_path / "chat.jsonl")
     seat = config.Seat(id="opus", label="OPUS 5.5", url="", provider="claude", model="claude-opus-5-5",
                        efforts=("low", "medium", "high", "xhigh", "max"))
-    a.cfg = SimpleNamespace(effort="high", auto_compact=0, context_warn=0.75, bypass_permissions=False, seats={"opus": seat}, mcp_servers={})
+    a.cfg = SimpleNamespace(effort="high", auto_compact=0, context_warn=0.75, bypass_permissions=False, seats={"opus": seat}, mcp_servers={},
+                            hide_secrets=True)       # the handoff reads it (v1.177.0)
     a.seat_id, a.compact_stuck, a.warned = "opus", False, False
     monkeypatch.setattr(et.usage, "add", lambda *a_, **k: None)
     a.calls = []
@@ -86,6 +87,28 @@ def test_next_turn_resumes_and_hands_over_what_it_missed(agent):
     assert agent.session.engines["claude"]["upto"] == 6
     asyncio.run(agent.turn("again"))                      # nothing missed: no hand-off
     assert agent.calls[2]["prompt"] == "again"
+
+
+def test_a_rewind_starts_the_engine_afresh_with_the_cut_chat(agent):
+    """/rewind cut the chat, but the CLI's own session (resumed by id) still held the turns that were cut away, so
+    the cloud model went on remembering what they had taken back."""
+    asyncio.run(agent.turn("what is the word?"))
+    asyncio.run(agent.turn("and something I will take back"))
+    assert agent.calls[1]["sid"] == "sess-1"
+    agent.session.truncate(2)                             # /rewind to before the second message
+    asyncio.run(agent.turn("carry on"))
+    third = agent.calls[2]
+    assert third["sid"] == ""                             # a new CLI session, not the one that saw the cut turn
+    assert "what is the word?" in third["prompt"] and "take back" not in third["prompt"]
+
+
+def test_a_rewind_that_cuts_nothing_the_engine_saw_keeps_its_session(agent):
+    asyncio.run(agent.turn("what is the word?"))          # the engine has seen 2 messages
+    agent.session.add({"role": "user", "content": "a local question"})
+    agent.session.add({"role": "assistant", "content": "a local answer"})
+    agent.session.truncate(2)                             # cuts only what the engine never had
+    asyncio.run(agent.turn("again"))
+    assert agent.calls[1]["sid"] == "sess-1" and agent.calls[1]["prompt"] == "again"
 
 
 def test_a_chat_that_started_elsewhere_hands_everything_over(agent):

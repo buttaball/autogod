@@ -1,4 +1,4 @@
-"""The cloud privacy gate sits on send, not on switch (Jack, 2026-11-18: shift+tab through a cloud model got him stuck
+"""The cloud privacy gate sits on send, not on switch (shift+tab through a cloud model got them stuck
 behind a yes/no). And the /model star is a button: a click on it toggles the favourite and stays. Headless app, a
 throwaway home, no model calls: the turn itself is stubbed."""
 import asyncio
@@ -28,7 +28,7 @@ def app(tmp_path, monkeypatch):
 
 
 def _local(app):
-    """A seat on his own machines. The starter config a throwaway home gets names it `local`, not the name his own setup uses."""
+    """A seat on their own machines. The starter config a throwaway home gets names it `local`, not the name their own setup uses."""
     return next(sid for sid, s in app.cfg.seats.items() if s.provider == "local")
 
 
@@ -58,8 +58,8 @@ def test_switching_to_a_cloud_model_never_asks(app):
             app.agent.session.add({"role": "user", "content": "local history"})
             msg = app.switch_seat("opus")
             await pilot.pause(0.2)
-            from autogod_code.ui.screens import Confirm
-            assert not isinstance(app.screen, Confirm) and app.agent.seat_id == "opus", msg
+            from autogod_code.ui.okay import up
+            assert up(app) is None and app.agent.seat_id == "opus", msg
     asyncio.run(go())
 
 
@@ -69,28 +69,31 @@ def test_send_with_history_asks_and_no_keeps_the_text(app):
             await _on_cloud(app, pilot)
             app.agent.session.add({"role": "user", "content": "local history"})
             box = await _type_send(app, pilot, "secret plans")
-            from autogod_code.ui.screens import Confirm
-            assert isinstance(app.screen, Confirm) and "Anthropic" in app.screen.title_
+            from autogod_code.ui.okay import up
+            assert up(app) is not None and "Anthropic" in up(app).title_
+            await pilot.pause(0.7)            # a key the moment it opens is typing, not an answer
             await pilot.press("n")
             await pilot.pause(0.2)
             assert app.sent == [] and box.value == "secret plans"
             box = await _type_send(app, pilot, "secret plans")
+            await pilot.pause(0.7)
             await pilot.press("y")
             await pilot.pause(0.3)
             assert app.sent == ["secret plans"]
             await _type_send(app, pilot, "second message")     # a yes holds for this chat
-            assert not isinstance(app.screen, Confirm) and app.sent[-1] == "second message"
+            assert up(app) is None and app.sent[-1] == "second message"
     asyncio.run(go())
 
 
 def test_new_chat_on_cloud_asks_once(app):
-    """A fresh chat asks too (Jack, 2026-11-18: "everytime even on fresh new chats"); a yes sends it."""
+    """A fresh chat asks too; a yes sends it."""
     async def go():
         async with app.run_test(size=(110, 40)) as pilot:
             await _on_cloud(app, pilot)
             await _type_send(app, pilot, "hello")
-            from autogod_code.ui.screens import Confirm
-            assert isinstance(app.screen, Confirm) and app.sent == []
+            from autogod_code.ui.okay import up
+            assert up(app) is not None and app.sent == []
+            await pilot.pause(0.7)
             await pilot.press("y")
             await pilot.pause(0.3)
             assert app.sent == ["hello"]
@@ -127,7 +130,7 @@ def test_clicking_the_star_toggles_the_favourite_and_stays(app):
 
 
 def test_a_provider_that_had_the_chat_asks_again_for_newer_local_messages(app):
-    """Opus had this chat once; then he said more on a local seat. Sending to Opus again would hand those over: it asks.
+    """Opus had this chat once; then they said more on a local seat. Sending to Opus again would hand those over: it asks.
     With nothing new since Opus's last turn it just sends."""
     async def go():
         async with app.run_test(size=(110, 40)) as pilot:
@@ -137,12 +140,13 @@ def test_a_provider_that_had_the_chat_asks_again_for_newer_local_messages(app):
             s.add({"role": "assistant", "content": "opus answered"})
             s.set_engine("claude", "sess-1", 2)
             await _type_send(app, pilot, "nothing new in between")
-            from autogod_code.ui.screens import Confirm
-            assert not isinstance(app.screen, Confirm) and app.sent == ["nothing new in between"]
+            from autogod_code.ui.okay import up
+            assert up(app) is None and app.sent == ["nothing new in between"]
             s.add({"role": "user", "content": "private thing said on main"})
             s.add({"role": "assistant", "content": "main answered"})
             box = await _type_send(app, pilot, "back to opus")
-            assert isinstance(app.screen, Confirm)
+            assert up(app) is not None
+            await pilot.pause(0.7)            # a key the moment it opens is typing, not an answer
             await pilot.press("n")
             await pilot.pause(0.2)
             assert app.sent == ["nothing new in between"] and box.value == "back to opus"

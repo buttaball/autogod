@@ -1,0 +1,45 @@
+GNOME on Wayland. Open windows: Opera GX: Home - Chirp - Opera; ptyxis: Terminal; Spotify: Spotify
+Focused: Opera GX: Home - Chirp - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'Home - Chirp' (selected)
+[10] button 'New tab'
+[11] button 'Search tabs'
+[12] button 'Back'
+[13] button 'Forward' (disabled)
+[14] button 'Reload'
+[15] entry "Address bar = ''"
+[16] entry "Address field = 'https://chirp.example.com/home'"
+[17] button 'Add to bookmarks'
+[18] button 'Downloads'
+    (the web page starts here)
+[100] link 'Home'
+[101] link 'Explore'
+[102] link 'Notifications 5'
+[103] link 'Messages'
+[104] link 'Profile'
+[105] entry "Search Chirp = ''"
+[106] entry "What's happening? = ''"
+[107] button 'Post' (disabled)
+    pixelbarn
+    finally got the car wrapped, matte white, no regrets
+    2h
+[108] button 'Reply'
+[109] button 'Repost'
+[110] button 'Like'
+[111] button 'Share'
+    quietcomet
+    hot take: cereal is soup
+    4h
+[112] button 'Reply'
+[113] button 'Repost'
+[114] button 'Like'
+[115] button 'Share'
+    orchardlane
+    new mechanical keyboard day, sound test in replies
+    5h
+[116] button 'Reply'
+[117] button 'Repost'
+[118] button 'Like'
+[119] button 'Share'
+[120] button 'Show 12 new posts'

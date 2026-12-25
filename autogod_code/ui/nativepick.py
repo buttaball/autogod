@@ -2,7 +2,7 @@
 
 Windows: the native Open dialog through tkinter (a hidden, topmost root so it comes up in front of the terminal).
 Linux: zenity, else kdialog. pick_files() blocks, so the app runs it in a worker thread; it returns the chosen paths
-([] when he cancelled) or None when no native dialog is available here (the app then falls back to its FilePicker).
+([] when they cancelled) or None when no native dialog is available here (the app then falls back to its FilePicker).
 Nothing here checks the paths: the app filters blocked and private ones the same way for every way of attaching.
 """
 from __future__ import annotations

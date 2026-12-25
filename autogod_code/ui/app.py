@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import httpx
 import os
-import re
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, cast
@@ -17,28 +16,28 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Input, Static, TextArea
 
-from .. import __version__, config, family, mcp_link, ping, problems, sessions, telegram, theme, timeline
+from .. import __version__, config, family, mcp_link, ping, problems, telegram, timeline
 from ..agent import Agent
 from ..banner import Banner
 from .. import smoke
-from ..wallpaper import SmokedStatic, SmokeScroll, SmokeVertical, fade_in, pulse
+from ..wallpaper import SmokedStatic, SmokeScroll, SmokeVertical, fade_in
 from ..llm import Client
 from ..prompt import cut_files
-from textual.screen import ModalScreen
 
 from .motion import Motion
 from .clone import CloneButton
 from .welcome import Welcome
 from .welcome_family import FamilyWelcome
+from . import okay
 from .askcard import AskCard
 from .recap import RecapCtl
 from .tabtitle import TabTitle
 from ..theme import recolour as T
-from .. import subagents
-from . import chatbar
 from .chatbar import BarFx, BarLine
+from .orb import VoiceOrb
 from .widgets import ACCENT, BG, CARD, DIM, INK, MUTED, PANEL, WHITE, Answer, StageCard, Thinking, Fold, JumpHint, copy_text
 from .working import Working
+from .eyewatch import EyeWatch
 from .voicectl import VoiceCtl
 from .updatectl import UpdateCtl
 from .seats import SeatMixin
@@ -46,14 +45,16 @@ from .turn import TurnMixin
 from .bar import BarMixin
 from .transcript import TranscriptMixin
 from .commands_mixin import CommandsMixin
+from . import gcpace, wire
 from .overlays import OverlayMixin
 from .predict import PredictMixin
 from .asks import AskMixin
 from .prompt import PromptInput
 
+wire.install()   # same screen, only the cells that changed go to the terminal (ui/wire.py)
+
 if TYPE_CHECKING:
     from textual.binding import BindingType
-    from textual.document._document import Document
     from textual.worker import Worker
 
 PROMPT_ROWS = 8      # the prompt box grows to this many rows, then scrolls inside
@@ -89,11 +90,16 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
     TITLE = "AUTOGOD"
     CSS = f"""
     Screen {{ background: {BG}; color: {INK}; layers: base top; }}
-    ModalScreen {{ background: #000000 40%; }}   /* pop-ups dim the chat instead of hiding it (the rule above beat theirs) */
+    ModalScreen {{ background: transparent; }}   /* the chat stays as it is behind a list (the rule above beat theirs) */
     Screen > .screen--selection {{ background: {WHITE}; color: {BG}; }}   /* the default was navy on navy: invisible */
     #left {{ layers: base top; }}   /* the new-chat welcome floats over the chat */
     #ver {{ layer: top; position: absolute; width: auto; height: 1; background: transparent; color: {T('#2c343c')}; }}   /* under the D of the logo, quiet but readable */
     #main {{ height: 1fr; }}
+    #orb {{ display: none; height: 1fr; min-height: 7; }}
+    #left.voicing {{ align-horizontal: center; }}   /* /voice: banner, orb, a few lines of chat (eyewatch._screen) */
+    #left.voicing #orb {{ display: block; }}
+    #left.voicing #chat, #left.voicing #caption {{ display: none; }}   /* the stage (orb.py) draws the captions itself */
+    #left.voicing #tray, #left.voicing #perm, #left.voicing #jump, #left.voicing #menu {{ display: none; }}
     #left {{ width: 1fr; }}
     #chat {{ height: 1fr; padding: 0 1; align-vertical: bottom; scrollbar-size-vertical: 0; scrollbar-color: {DIM}; scrollbar-background: {BG}; }}   /* runs down to the chat bar: a spacer there showed as a black band */
     #menu {{ display: none; height: auto; max-height: 16; background: {PANEL}; margin: 0 1; border: heavy {ACCENT};
@@ -114,10 +120,12 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
     #inrow {{ height: auto; align: left bottom; margin-top: 2; margin-bottom: 0; }}   /* flush to the bottom; two blank rows above the bar: the working line stays clear */
     #perm {{ height: 1; padding: 0 2; background: transparent; }}
     #tray {{ display: none; height: auto; background: transparent; }}   /* the plan and the subagents, hanging from the bar */
+    #caption {{ display: none; height: auto; width: 100%; padding: 0 4; margin: 0 0 1 0; content-align: center middle;
+                text-align: center; }}
     #jump {{ display: none; height: 1; width: 100%; padding: 0 2; content-align: right middle; color: {MUTED}; }}
     #jump:hover {{ color: {INK}; text-style: bold; }}
     Toast {{ background: {CARD}; color: {INK}; }}
-    ToastRack {{ dock: top; align: right top; margin-bottom: 0; margin-top: 1; }}   /* pop-ups top right: at the bottom they covered the chat bar in a small window (Jack, 2026-11-18) */
+    ToastRack {{ dock: top; align: right top; margin-bottom: 0; margin-top: 1; }}   /* pop-ups top right: at the bottom they covered the chat bar in a small window */
     """
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+c", "interrupt", show=False),
@@ -132,7 +140,7 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
         super().__init__()
         self.start_incognito = incognito
         # Textual's ANSI colour filter recolours ANSI-named colours and blends `dim` for every line drawn. AUTOGOD draws
-        # in its own hex colours (checked 2026-11-13: 2.6M drawn cells, none changed by it), and it was ~half of every
+        # in its own hex colours (checked : 2.6M drawn cells, none changed by it), and it was ~half of every
         # repaint: most of the Control Center's click lag.
         self._filters = [f for f in self._filters if not isinstance(f, ANSIToTruecolor)]
         self.bench = bench
@@ -149,12 +157,13 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
         self.cur_think: Thinking | None = None
         self.cur_answer: Answer | None = None
         self.mcp: mcp_link.MCP | None = None  # the MCP servers in config, when there are any
-        self.unseen: list = []                # his mid-turn bubbles the model hasn't picked up yet (marked "seen" when it does)
+        self.unseen: list = []                # their mid-turn bubbles the model hasn't picked up yet (marked "seen" when it does)
         self.held: list = []                  # the bubbles of messages waiting in self.queue (attachments), oldest first
         self.gaming = False                   # a full-screen game (not AUTOGOD) is in front: effects off, local GPU seats wait
+        self.server_catalog: dict = {}        # seat id -> [llm.ServerModel]: what /model found on servers holding several models
         self.git_info = ""                    # "master · 3 changed" when the working folder is a git repo (under the bar)
-        self.stick = True                     # the chat follows the bottom until he scrolls up; back at the bottom, it follows again
-        self.mouse_held = False               # his mouse button is down (a click or a drag): the chat stops following meanwhile
+        self.stick = True                     # the chat follows the bottom until they scroll up; back at the bottom, it follows again
+        self.mouse_held = False               # their mouse button is down (a click or a drag): the chat stops following meanwhile
         self._down_at = None                  # where on the screen it went down, so letting go somewhere else reads as a drag
         self.cur_fold: Fold | None = None     # the folded line the current stretch of tool calls and thinking goes under
         self.todo_live = False                # the checklist was set this turn, so its step in progress is current
@@ -170,9 +179,14 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
         self.client = Client()
         self.update = UpdateCtl(self)                    # the update button, /update, restart (updatectl.py)
         self.restart_requested = False                   # set by restart_now; cli.finish() re-execs after the screen is gone
-        self.agent = Agent(self.cfg, self.client, self, self.cwd)
+        if self.cfg.walkup:                              # a screen anyone can walk up to (walkup.py)
+            from ..walkup import WalkupAgent
+            self.agent = WalkupAgent(self.cfg, self.client, self, self.cwd)
+        else:
+            self.agent = Agent(self.cfg, self.client, self, self.cwd)
         self.agent.tools.on_ask = self.ask_card
         self._ask: AskCard | None = None
+        self._okay: okay.Okay | None = None             # what waits for their okay, in the chat bar's place (okay.py)
         self.machine = config.machine_name()
         self.motion = Motion(self)
         self.motion.setting = self.cfg.effects
@@ -181,13 +195,15 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
         self.plan_mode: str | None = None
         self.plan_buf = ""
         self.cur_plan: StageCard | None = None
-        self.tray_open = False                 # the tray under the chat bar is one row until he clicks it open
+        self.tray_open = False                 # the tray under the chat bar is one row until they click it open
         self._tray_rows: list[Text] = []       # what the tray shows (draw_brief); empty = no tray
         self._tray_ns: list[int] = []          # the agent number on each tray row, 0 for the rest
         self._layout_at: tuple[int, int] = (-1, -1)   # window size the layout was last worked out for
         self.attach: list[str] = []
-        self.ghost = ""        # the guess at his next message (grey text in the empty input); "" = none
+        self.ghost = ""        # the guess at their next message (grey text in the empty input); "" = none
         self.voice = VoiceCtl(self)   # hold space = talk, the caret meter (voicectl.py)
+        self.eye = EyeWatch(self)     # the rack camera: walk-in greeting + hands-free listening (eyewatch.py; config eye_events)
+        self.speaker = None           # talk back (speak.py), made on the first answer when speak_url is set
         self._sent = False     # a message went out in this conversation: the new-chat splash is over
         self._pgen = 0         # bumped on every cancel, so a late prediction can tell it is stale
         self.barfx = BarFx()   # chat bar flash + typing-in clock
@@ -199,12 +215,13 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
         self._autocomplete_http: httpx.AsyncClient | None = None
         self.recap = RecapCtl(self)            # the idle "where you left off" note (ui/recap.py)
         self._ver_at: tuple[int, int] | None = None   # where #ver was last put (_place_version)
+        self._logo_up = True                   # the logo is showing or coming in (sync_newchat); the version sits under it
+        self._crowded = False                  # the chat has grown up to the logo: it leaves and stays gone this chat
 
     # -- layout --------------------------------------------------------------------------------
     def _handle_exception(self, error: Exception) -> None:
         """A crash is also written to ~/.autogod/crash.log with its whole traceback, before Textual prints it and
-        quits: the terminal it printed in is usually gone by the time anyone asks (Jack, 2026-11-18: "I keep getting
-        an error whenever I'm closing the screen... The error crashes the app")."""
+        quits: the terminal it printed in is usually gone by the time anyone asks."""
         try:
             import traceback
             config.HOME.mkdir(parents=True, exist_ok=True)
@@ -220,9 +237,11 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
             with MiddleColumn(id="left"):
                 yield Banner(id="banner")
                 yield Welcome(id="welcome")
+                yield VoiceOrb(id="orb")                 # /voice only (orb.py)
                 yield SmokeScroll(id="chat")
                 yield JumpHint("↓ new below · click to jump", id="jump")
                 yield Static("", id="menu")
+                yield Static("", id="caption")   # talk back: the sentence being said, its word lit (speak.py)
                 with Horizontal(id="inrow"), Vertical(id="inbox"):
                     yield BarLine(id="bar-front", watching=True)
                     with Horizontal(id="row1"):
@@ -234,7 +253,7 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
                     yield BarLine(id="bar-bot")
                     yield Static("", id="tray")            # the plan and the subagents, a U hanging from the bar; hidden when there are none. Not smoked: the smoke would show inside the U
                     yield SmokedStatic("", id="perm")      # git's branch under the bar (no permission mode: one permission)
-        yield Static(f"v{__version__}", id="ver")   # the version, in the screen's last cell (Jack, 2026-11-12)
+        yield Static(f"v{__version__}", id="ver")   # the version, in the screen's last cell
         yield CloneButton(id="clone")                # [+] top right: another AUTOGOD in a new window (v1.119.0)
 
     def on_mount(self):
@@ -256,6 +275,7 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
         self.watch(self.chat, "scroll_y", self._scrolled, init=False)
         self.watch(self.chat, "virtual_size", self._grew, init=False)
         self.voice.start()
+        self.eye.start()
         self.apply_layout()
         self.call_after_refresh(self.sync_newchat)
         self.input_label()
@@ -281,6 +301,8 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
         self.set_interval(1, self._agents_tick)      # a running subagent's clock
         self.set_interval(3, self._game_check)
         self.set_interval(3, self._problems_tick)
+        gcpace.start()
+        self.set_interval(1, lambda: gcpace.tick(bool(self.busy)))   # Python's full garbage pass, when they are idle
         back = os.environ.pop("AUTOGOD_RESUME", "")    # restart_now(keep_chat=True): open the same conversation
         if back and Path(back).exists():
             self.call_later(self.load_session, Path(back))
@@ -336,11 +358,14 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
 
 
     async def on_event(self, event: events.Event) -> None:
-        """A key or click means he is here: the idle recap request stops (a recap already in the chat stays). The event itself
+        """A key or click means they are here: the idle recap request stops (a recap already in the chat stays). The event itself
         carries on untouched (the key still types). Scrolling only restarts the idle clock. A click or a scroll holds the
-        smoke still for a moment, like typing does: its frames repaint most of the screen and the scroll waited behind them."""
+        smoke still for a moment: its frames repaint most of the screen and the scroll waited behind them."""
+        if isinstance(event, (events.Key, events.MouseDown, events.MouseScrollDown, events.MouseScrollUp)):
+            gcpace.poke()
         if isinstance(event, (events.Key, events.MouseDown)):
             self.recap.poke()
+            self.agent.tools.mark_here()                 # auto mode: they are at the machine
             if isinstance(event, events.MouseDown):
                 self.motion.hold()
                 self.mouse_held, self._down_at = True, event.screen_offset
@@ -368,7 +393,7 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
 
     def _let_go(self) -> None:
         self.mouse_held, self._down_at = False, None
-        if self.stick:                               # catch up with anything that came in while he held it
+        if self.stick:                               # catch up with anything that came in while they held it
             self.call_after_refresh(self._to_end)
 
 
@@ -388,7 +413,7 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
 
 
     def on_click(self, e: events.Click) -> None:
-        """A click anywhere on the chat screen lands in the chat bar, like Claude Code (Jack, 2026-11-03). Runs after
+        """A click anywhere on the chat screen lands in the chat bar, like Claude Code. Runs after
         the clicked thing's own handler, so buttons and cards still work. Popups keep focus."""
         if len(self.screen_stack) < 2:
             wid = getattr(e.widget, "id", None)
@@ -402,6 +427,9 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
             self.call_after_refresh(self._click_to_prompt)
 
     def _click_to_prompt(self) -> None:
+        if self._okay is not None:
+            self._okay.focus()
+            return
         if self._ask is not None:                     # a question card hides the chat bar: keys stay on the card
             self._ask.focus()
             return
@@ -424,4 +452,5 @@ class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin,
             if sent:
                 await asyncio.wait(sent, timeout=2.5)
         self.voice.close()
+        self.eye.close()
         await self.client.close()

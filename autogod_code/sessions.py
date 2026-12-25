@@ -132,10 +132,14 @@ class Session:
         self.messages.append(msg)
         self._append({"type": "msg", "msg": msg})
 
-    def set_engine(self, provider: str, sid: str, upto: int) -> None:
-        """An engine seat's own session id, and how many messages it has seen (the rest is handed over next time)."""
-        self.engines[provider] = {"id": sid, "upto": upto}
-        self._append({"type": "engine", "provider": provider, "id": sid, "upto": upto})
+    def set_engine(self, provider: str, sid: str, upto: int, cost: float | None = None) -> None:
+        """An engine seat's own session id, and how many messages it has seen (the rest is handed over next time).
+        cost: the running total its CLI has reported for that session, when it reports one (engines/turn.py)."""
+        rec: dict = {"id": sid, "upto": upto}
+        if cost is not None:
+            rec["cost"] = float(cost)
+        self.engines[provider] = rec
+        self._append({"type": "engine", "provider": provider, **rec})
 
     def set_title(self, title: str) -> None:
         self.title = title
@@ -162,6 +166,9 @@ class Session:
         self.summaries = []             # their message numbers no longer mean anything
         self.recaps = []
         self._append({"type": "compact", "messages": self.messages, "at": time.time()})
+        for provider, rec in list(self.engines.items()):
+            if rec.get("id"):           # `upto` counts messages of the old list: kept, a Claude or Codex seat was
+                self.set_engine(provider, "", 0)    # never told the turns that moved under that number
 
     def truncate(self, n: int) -> None:
         """Rewind: keep only the first n messages. Saved as a compact record (load replaces the list), then the
@@ -177,6 +184,10 @@ class Session:
         for x in keep_r:
             self.recaps.append(x)
             self._append({"type": "recap", "after": x["after"], "text": x["text"]})
+        for provider, rec in list(self.engines.items()):
+            if int(rec.get("upto") or 0) > n:     # a Claude or Codex seat had turns that are gone now, and its CLI's
+                self.set_engine(provider, "", 0)  # own session still holds them: its next turn starts a new one,
+                                                  # handed the chat as it stands (engines/turn.py unseen)
 
     @classmethod
     def load(cls, path: Path) -> Session:
@@ -222,7 +233,8 @@ class Session:
                     s.title = str(r.get("title") or "")
                 elif t == "engine":      # likewise: which CLI session to resume (last one wins)
                     try:
-                        s.engines[str(r["provider"])] = {"id": str(r.get("id") or ""), "upto": int(r.get("upto") or 0)}
+                        s.engines[str(r["provider"])] = {"id": str(r.get("id") or ""), "upto": int(r.get("upto") or 0),
+                                                         **({"cost": float(r["cost"])} if "cost" in r else {})}
                     except (KeyError, TypeError, ValueError):
                         s.skipped += 1
         return s
@@ -232,7 +244,7 @@ _STAMP = re.compile(r"^\[(?:\w{3}) (\w{3} \d{1,2}, \d{4}, \d{1,2}:\d\d [AP]M)\]\
 
 
 def user_turns(msgs: list[dict]) -> list[dict]:
-    """What he typed, oldest first, for the rewind list: {"i": message index, "text", "ts" (epoch or 0),
+    """What they typed, oldest first, for the rewind list: {"i": message index, "text", "ts" (epoch or 0),
     "old": True when the message is the compaction summary or older (rewinding there is not possible)}."""
     cut = -1                                   # index of the latest compaction summary
     for i, m in enumerate(msgs):
@@ -245,7 +257,7 @@ def user_turns(msgs: list[dict]) -> list[dict]:
         c = str(m.get("content") or "")
         sm = _STAMP.match(c)
         if not sm:
-            continue                           # nudges, go, summary: not typed by him
+            continue                           # nudges, go, summary: not typed by them
         body = strip_blocks(c[sm.end():])
         if not body or body.startswith(("[go]", "[self-review]")):
             continue
@@ -258,9 +270,9 @@ def user_turns(msgs: list[dict]) -> list[dict]:
 
 
 def unfinished(msgs: list[dict]) -> bool:
-    """The chat ends mid-turn: esc, an error or a crash came before the model's final answer. The last thing is what he
+    """The chat ends mid-turn: esc, an error or a crash came before the model's final answer. The last thing is what they
     typed (no answer yet), a tool result, a tool call, or an answer cut off with [interrupted]. A shell note or a nudge
-    as the last message is not his and does not count."""
+    as the last message is not their and does not count."""
     if not msgs:
         return False
     m = msgs[-1]
@@ -285,7 +297,7 @@ class Summary:
 # Blocks the agent puts in front of the user's text: a message sent mid-turn, and (old chats only) [effort: ...] from
 # before efforts were removed and [mode: ...] from before modes were removed.
 MIDTURN_TAG = "[sent while you were working]"
-BLOCKS = ("[mode:", "[effort:", "[repo:", MIDTURN_TAG)   # [repo: gitrec.orient, on a first message
+BLOCKS = ("[mode:", "[effort:", "[repo:", "[guides:", "[tools:", MIDTURN_TAG)   # [repo: gitrec.orient, [guides: guides.hint, [tools: ondemand.hint
 
 
 def strip_blocks(text: str) -> str:
@@ -415,22 +427,28 @@ def append_memory(path: Path, line: str) -> None:
         path = path.parent / "inbox" / f"autogod-{config.machine_name().lower()}.md"
         line = f"{time.strftime('%Y-%m-%d')} {line.strip()}"
     try:
-        old = path.read_text(encoding="utf-8")
+        with open(path, encoding="utf-8", newline="") as f:      # newline="": the file's own line ends, as they are
+            old = f.read()
     except FileNotFoundError:
         old = ""
     except (OSError, ValueError) as e:
         raise OSError(f"can't read {path}: {e}") from e
     path.parent.mkdir(parents=True, exist_ok=True)
-    gap = "" if not old or old.endswith("\n") else "\n"
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(gap + "- " + line.strip() + "\n")
+    # The file keeps the line ends it has; a new one gets LF on every machine. Text mode on Windows wrote CRLF into
+    # a brain that is synced to Linux, and into LF files, leaving them mixed.
+    nl = "\r\n" if "\r\n" in old else "\n"
+    gap = "" if not old or old.endswith("\n") else nl
+    with open(path, "a", encoding="utf-8", newline="") as f:
+        f.write(gap + "- " + line.strip() + nl)
 
 
 def summary(p: Path) -> Summary | None:
     """One session file as a list row, or None when it is unreadable or has no user turn yet."""
     first, stored, turns, cwd, seat = "", "", 0, "", ""
     try:
-        with open(p, encoding="utf-8") as f:
+        # errors="replace", as load() opens it: one torn character (a crash mid-write) made the row read "can't
+        # read this chat" in the list, for a chat that opens fine
+        with open(p, encoding="utf-8", errors="replace") as f:
             for line in f:
                 if '"role": "user"' not in line and '"type": "meta"' not in line and '"type": "title"' not in line:
                     continue
@@ -476,7 +494,9 @@ def recent(limit: int = 40) -> list[Summary]:
 
 def search(query: str, limit: int = 40, scan: int = 400) -> list[Summary]:
     """The newest conversations whose title or text has every word of the query (any case), newest first."""
-    words = [w for w in query.lower().split() if w]
+    # the file is JSON text: a backslash or a quote in a message is written escaped (C:\\Users, \"), so a word
+    # with one in it (a Windows path) never matched. Each word counts as found in either spelling.
+    words = [(w, json.dumps(w, ensure_ascii=False)[1:-1]) for w in query.lower().split() if w]
     config.ensure_home()
     files = []
     for p in config.SESSIONS.glob("*.jsonl"):
@@ -490,7 +510,7 @@ def search(query: str, limit: int = 40, scan: int = 400) -> list[Summary]:
             text = p.read_text(encoding="utf-8", errors="replace").lower()
         except OSError:
             continue
-        if words and not all(w in text for w in words):
+        if words and not all(w in text or esc in text for w, esc in words):
             continue
         s = summary(p)
         if s:

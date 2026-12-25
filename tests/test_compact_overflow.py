@@ -1,4 +1,4 @@
-"""A long chat must not die when compaction overflows (the 2026-11-13 soak: a 106K-token chat on a 102K card, compaction
+"""A long chat must not die when compaction overflows (the  soak: a 106K-token chat on a 102K card, compaction
 kept 77K as "recent turns", then the compaction request itself got HTTP 400 and every later turn failed).
 
 A fake server stands in for the model card: it counts a request the way the terminal does (chars / 3) plus a 3000-token
@@ -277,7 +277,7 @@ def test_fit_keeps_tool_calls_valid_and_never_orphans_a_result():
 
 
 def test_dense_tool_output_is_counted_near_its_real_size():
-    """chars / 3 is a bad guess for a log or a hex dump. Measured on the 2026-11-14 compact torture: 1.14-1.88 characters
+    """chars / 3 is a bad guess for a log or a hex dump. Measured on the compact torture: 1.14-1.88 characters
     per token there, which is how a real 72K chat was called 30K, passed the size check and came back HTTP 400. Long
     space-free runs are counted near 2 characters per token; prose and ordinary code keep the plain guess, and nothing is
     ever counted lower than chars / 3, so a chat that fit before still fits."""

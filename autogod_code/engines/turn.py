@@ -2,17 +2,17 @@
 
 The reply goes into the chat like any other, so a local seat can carry on after it, and the CLI's own session id is
 kept on the chat so the next turn resumes it. When the chat moved on without this engine (a turn on Strata, a turn
-on another engine), the next turn starts with a hand-off: the messages it missed, written out in full (Jack,
-2026-11-18: "hand him a summary and keep going. Or he reads the context himself"). Only the conversation goes, never
+on another engine), the next turn starts with a hand-off: the messages it missed, written out in full. Only the conversation goes, never
 AUTOGOD's system prompt or memory files. Never a fallback: an engine that fails says so and nothing else runs."""
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .. import config, usage
+from .. import config, redact, usage
 from ..catalog import clamp_effort
 from ..prompt import project_notes, stamp
 from . import EngineError
@@ -26,6 +26,8 @@ RUNNERS = {"claude": claude_run, "codex": codex_run}
 COMPANY = {"claude": "Anthropic", "codex": "OpenAI", "gemini": "Google"}
 INLINE_CHARS = 60_000        # the hand-off put in the prompt itself; older than that stays in the file it names
 TOOL_CHARS = 2_000           # one tool result in the hand-off
+# the CLIs' tools that can change files: a turn that used none leaves /undo pointing at the turn before it
+CHANGERS = {"bash", "edit", "write", "multiedit", "notebookedit", "task", "agent", "powershell"}
 HANDOFF = config.HOME / "handoff"
 
 
@@ -40,6 +42,8 @@ class StepHooks:
     def __init__(self, agent: Agent) -> None:
         self.agent, self.h = agent, agent.hooks
         self.open, self.buf = False, []
+        self.said: list[str] = []      # every step's text and tool names, kept in case the turn is cut off
+        self.ran: list[str] = []
 
     def step_start(self) -> None:
         self._close()
@@ -50,6 +54,7 @@ class StepHooks:
         if not self.open:
             self.step_start()
         self.buf.append(delta)
+        self.said.append(delta)
         self.h.text(delta)
 
     def reasoning(self, delta: str) -> None:
@@ -59,6 +64,7 @@ class StepHooks:
 
     def tool_start(self, name: str, args: str) -> Any:
         self._close({"id": "", "type": "function", "function": {"name": name, "arguments": args}})
+        self.ran.append(name)
         return self.h.tool_start(name, args)
 
     def tool_end(self, handle: Any, result) -> None:
@@ -90,7 +96,7 @@ class StepHooks:
         self._close()
 
 
-def _render(messages: list[dict]) -> str:
+def _render(messages: list[dict], hide: bool = True) -> str:
     """The messages as plain text for another model: who said what, tool calls and their (cut) results."""
     out = []
     for m in messages:
@@ -99,11 +105,17 @@ def _render(messages: list[dict]) -> str:
         if not isinstance(body, str):
             body = json.dumps(body, ensure_ascii=False)
         if role == "tool":
+            if hide:                  # a local seat's tool output going to a cloud model: secrets stay here
+                body, hid = redact.hide(body)
+                body += redact.NOTE if hid else ""
             cut = body if len(body) <= TOOL_CHARS else body[:TOOL_CHARS] + f"\n[... {len(body) - TOOL_CHARS} more characters]"
             out.append(f"### tool result\n{cut}")
             continue
         calls = [f"- {(c.get('function') or {}).get('name', '?')} {(c.get('function') or {}).get('arguments', '')}"[:400]
                  for c in m.get("tool_calls") or []]
+        if hide and role == "assistant":   # a key the local model read can be in a command it then ran, or in its own
+            body = redact.hide(body)[0]    # words: hidden there too, not only in the tool result that showed it
+            calls = [redact.hide(c)[0] for c in calls]
         head = {"user": "### user", "assistant": "### assistant"}.get(str(role), f"### {role}")
         out.append(head + ("\n" + body if body.strip() else "") + ("\ncalls:\n" + "\n".join(calls) if calls else ""))
     return "\n\n".join(out)
@@ -112,7 +124,7 @@ def _render(messages: list[dict]) -> str:
 def handoff(agent: Agent, provider: str, missed: list[dict], text: str) -> str:
     """The prompt for an engine taking over: the missed conversation (all of it in a private file, the newest
     INLINE_CHARS in the prompt), then the new message."""
-    record = _render(missed)
+    record = _render(missed, bool(agent.cfg.hide_secrets))
     HANDOFF.mkdir(parents=True, exist_ok=True)
     config.make_private(HANDOFF, True)
     path = HANDOFF / f"{agent.session.path.stem}-{provider}-{int(time.time())}.md"
@@ -171,17 +183,45 @@ async def engine_turn(agent: Agent, text: str, attach: list[str] | None = None) 
         sub = getattr(getattr(agent, "tools", None), "agents", None) is None    # a subagent: no agent tool, no nesting
         extra = {"mcp_servers": {} if sub else agent.cfg.mcp_servers, "chat": sess.path.stem,
                  "links": {} if sub else {"autogod": await agent.fleet_link()}}
+    # /undo for a cloud turn: the same git snapshot a local turn takes before its first command. Without it /undo
+    # after a Claude turn reverted the older local turn before it
+    snaps = getattr(agent, "snaps", None)
+    if snaps is not None:
+        snaps.start_turn()
+        await asyncio.to_thread(snaps.before_command, Path(agent.cwd))
     try:
         res = await run_fn(prompt, agent.cwd, hooks, seat.model, effort, sid,
                            bool(agent.cfg.bypass_permissions), seat=seat.label, **extra).run()
+    except BaseException:
+        hooks.finish()
+        said = "".join(hooks.said).strip()     # Esc or a dead CLI: what they saw stays in the chat, as on a local seat
+        if hooks.ran:
+            said += f"\n(tools it had run: {', '.join(hooks.ran[-20:])})"
+        if said:
+            sess.add({"role": "assistant", "content": said.strip() + "\n[interrupted]"})
+        raise
     finally:
         hooks.finish()
+        if snaps is None:
+            pass
+        elif any(n.lower() in CHANGERS or n.startswith("mcp__") or "." in n for n in hooks.ran):
+            await asyncio.to_thread(snaps.end_turn)
+        else:
+            snaps.turns.pop()
     sess.add({"role": "assistant", "content": res.text})
-    agent.stats.cost_usd += res.cost_usd
-    usage.add(seat.label, seat.model, res.input_tokens, res.cached_tokens, res.output_tokens, res.cost_usd)
+    spent = res.cost_usd
+    if res.cost_total:
+        # claude's total_cost_usd is a running total for its session, and a resumed session starts from what it
+        # had spent before (the docs: "summing results double-counts"). Added whole every turn, the cost on the
+        # chat bar and in the usage log grew as 1 + 2 + 3 turns. Only what is new since the last turn counts; a
+        # total below the last one seen is a counter that started over.
+        seen = float((sess.engines.get(provider) or {}).get("cost") or 0) if sid else 0.0
+        spent = res.cost_usd - seen if res.cost_usd >= seen else res.cost_usd
+    agent.stats.cost_usd += spent
+    usage.add(seat.label, seat.model, res.input_tokens, res.cached_tokens, res.output_tokens, spent)
     agent._maybe_warn()
-    sess.set_engine(provider, res.session_id, len(sess.messages))
-    if agent.inbox:                            # he wrote while it worked: the CLI can't take it mid-run, so next
+    sess.set_engine(provider, res.session_id, len(sess.messages), res.cost_usd if res.cost_total else None)
+    if agent.inbox:                            # they wrote while it worked: the CLI can't take it mid-run, so next
         said, agent.inbox = "\n\n".join(agent.inbox), []
         if hasattr(agent.hooks, "inbox_taken"):
             agent.hooks.inbox_taken()

@@ -1,0 +1,24 @@
+GNOME on Wayland. Open windows: org.gnome.Nautilus: Downloads; ptyxis: Terminal; Opera GX: New tab - Opera
+Focused: org.gnome.Nautilus: Downloads
+Its app: Files
+-- in that window --
+[100] button 'Back'
+[101] button 'Forward' (disabled)
+[102] button 'Search'
+[103] button 'New Folder'
+[104] button 'View options'
+[105] list item 'Home'
+[106] list item 'Documents'
+[107] list item 'Downloads' (selected)
+[108] list item 'Pictures'
+[109] list item 'Videos'
+[110] list item 'Trash'
+[111] table cell 'essay.docx'
+[112] table cell 'essay-final.docx'
+[113] table cell 'essay-final-REAL.docx'
+[114] table cell 'IMG_2041.jpg'
+[115] table cell 'IMG_2042.jpg'
+[116] table cell 'lecture-07.pdf'
+[117] table cell 'lecture-08.pdf'
+[118] table cell 'mods.zip'
+[119] table cell 'discord-setup.deb'

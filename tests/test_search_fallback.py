@@ -1,5 +1,5 @@
-"""Web search never fails quietly (Jack, 2026-11-11; the 2026-11-07 bench spent 40 minutes writing scrapers after a
-quiet "No results"): own SearXNG first, its fallback engines by name, DuckDuckGo direct, then a loud line."""
+"""Web search never fails quietly (the  bench spent 40 minutes writing scrapers after a
+quiet): own SearXNG first, its fallback engines by name, DuckDuckGo direct, then a loud line."""
 import asyncio
 
 import httpx

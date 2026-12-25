@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from rich.text import Text
 
+from .. import site
 from .widgets import ACCENT, BOX_EDGE, HOVER, INK
 
 
@@ -12,6 +13,9 @@ COMMANDS = [
     ("model", "", "pick the model or brain (keeps the conversation); its [★] buttons mark the favourites shift+tab cycles"),
     ("effort", "[level]", "how hard the Claude and Codex models think (default high); /effort alone shows what this one allows"),
     ("update", "", "update this copy (update_command in config; a copy the installer made runs it again)"),
+    ("pool", "[on|off|now]", "lend this box's GPU to the pool, or take it back (pool_card_command); off lets agents finish, now stops it this second"),
+    *([("gamebox", "[on|off|now]", "the same as /pool: /gamebox on starts Qwen4 on GAMEBOX, off stops it")] if site.GAMING_HOST else []),
+    ("voice", "[on|off]", "hands-free talk: just talk, it answers out loud, then listens again; /voice again stops"),
     ("new", "", "start a fresh conversation"),
     ("incognito", "", "fresh conversation that is never saved or remembered; gone when you close"),
     ("resume", "[words]", "open an earlier conversation; with words, only the ones that mention them"),
@@ -38,7 +42,7 @@ KEYS = "enter sends · / commands · click anywhere to type · esc stops · ctrl
 
 def shown(cfg=None) -> list:
     """The commands this copy lists: /guide only on a family copy, /dreams only with a core (the core writes the dreams).
-    A stranger's first /help listed both, and neither could ever do anything there (2026-12-09 first-run test).
+    A stranger's first /help listed both, and neither could ever do anything there (first-run test).
     Typed in full they still answer."""
     if cfg is None:
         return COMMANDS
@@ -47,6 +51,8 @@ def shown(cfg=None) -> list:
         hide.add("guide")
     if not getattr(cfg, "core_url", ""):
         hide.add("dreams")
+    if not getattr(cfg, "pool_card_command", ""):
+        hide.update(("pool", "gamebox"))
     return [c for c in COMMANDS if c[0] not in hide]
 
 

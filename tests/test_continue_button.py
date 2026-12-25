@@ -1,5 +1,5 @@
 """CONTINUE: a turn that stopped short (esc, an error, a chat resumed mid-turn) gets a line that sends "continue" on a
-click (Jack, 2026-11-30: "So I don't have to say go every time I accidentally hit escape or crash a session")."""
+click."""
 import asyncio
 
 from autogod_code import sessions
@@ -20,7 +20,7 @@ def test_unfinished_is_a_chat_that_ends_mid_turn():
     assert sessions.unfinished([{"role": "assistant", "content": "half an answer\n[interrupted]"}])
     assert sessions.unfinished([{"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]}])
     assert not sessions.unfinished([{"role": "assistant", "content": "All done."}])
-    assert not sessions.unfinished([{"role": "user", "content": "Jack ran `ls` himself."}])     # a shell note, not his
+    assert not sessions.unfinished([{"role": "user", "content": "the user ran `ls` himself."}])     # a shell note, not their
     assert not sessions.unfinished([])
 
 
@@ -54,7 +54,7 @@ def test_esc_offers_continue_and_a_click_sends_continue(tmp_path, monkeypatch):
             box = app.query_one("#prompt")
             box.value = "half typed"
             await _click_go(app, pilot, go)
-            assert sent == ["first"] and box.value == "half typed"      # his text is never wiped
+            assert sent == ["first"] and box.value == "half typed"      # their text is never wiped
             box.value = ""
             await _click_go(app, pilot, go)
             assert sent == ["first", "continue"] and app.busy

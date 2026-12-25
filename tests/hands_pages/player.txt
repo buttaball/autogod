@@ -1,0 +1,28 @@
+GNOME on Wayland. Open windows: Opera GX: Glacier Walk - documentary - StreamBox - Opera; ptyxis: Terminal
+Focused: Opera GX: Glacier Walk - documentary - StreamBox - Opera
+Its app: Opera GX
+-- in that window --
+[100] page tab 'Glacier Walk - documentary - StreamBox' (selected)
+[101] button 'New tab'
+[102] button 'Search tabs'
+[103] button 'Back'
+[104] button 'Forward' (disabled)
+[105] button 'Reload'
+[106] entry "Address bar = ''"
+[107] entry "Address field = 'https://streambox.example.com/watch/glacier'"
+[108] button 'Add to bookmarks'
+[109] button 'Downloads'
+[110] slider 'Seek' = '12:04 of 48:30'
+[111] button 'Play'
+[112] button 'Rewind 10 seconds'
+[113] button 'Forward 10 seconds'
+[114] button 'Mute'
+[115] slider 'Volume' = '80%'
+[116] button 'Captions' (not pressed)
+[117] button 'Playback speed: 1x'
+[118] button 'Quality'
+[119] button 'Picture in picture'
+[120] button 'Enter full screen'
+[121] button 'Skip intro'
+[122] button 'Next episode'
+[123] link 'Add to watchlist'

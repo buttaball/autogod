@@ -14,14 +14,16 @@ from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import TextArea
 
-from .. import atpick, config, meter as voice_meter, smoke
+from .. import atpick, config, meter as voice_meter
 from .commands import menu_rows
-from .widgets import BOX_EDGE, WHITE
+
+# A mouse report the terminal split: Textual read its ESC as the escape key and typed the rest ("[<35;40;12M").
+# Happens when the app stalls for a moment, worst with /voice's mic and speaker threads running.
+MOUSE_JUNK = re.compile(r"\[?<\d+;\d+;\d+[mM]")
 
 if TYPE_CHECKING:
     from textual.binding import BindingType
     from textual.document._document import Document
-    from textual.timer import Timer
 
     from .app import CodeApp
 
@@ -32,7 +34,7 @@ PASTE_DIR = Path(".autogod") / "pastes"   # under the working folder: the look r
 def grab_clipboard_image(folder: Path) -> str | None:
     """Save the picture on the OS clipboard (a screenshot) as a png under `folder`/.autogod/pastes and return its
     path relative to `folder`; None when the clipboard holds no picture. The terminal can only paste text, so this
-    reads the clipboard itself (Jack, 2026-11-03)."""
+    reads the clipboard itself."""
     import shutil
     import subprocess
     import sys
@@ -100,7 +102,7 @@ def grab_clipboard_text() -> str | None:
 
 class PromptInput(TextArea):
     """The prompt box. It wraps and grows a row at a time as you type (up to MAX_ROWS, then it scrolls), like Claude
-    Code (Jack, 2026-11-03). enter sends; shift+enter, alt+enter or ctrl+j start a new line. A leading / opens the
+    Code. enter sends; shift+enter, alt+enter or ctrl+j start a new line. A leading / opens the
     command menu (arrows move, tab completes, enter runs, esc closes). Multi-line pastes are kept whole behind a
     [paste] marker. `value` / `cursor_position` / `insert_text_at_cursor` keep the one-line box's names, so the rest
     of the app talks to it the same way. Typing the start of the guessed next message shows the rest in grey (right
@@ -126,7 +128,7 @@ class PromptInput(TextArea):
         self._blink = True
         self.hist_pos = -1          # -1 = not browsing; else index into HISTORY (0 = newest)
         self.recalled: str | None = None   # text we just put in from history: a leading / must not pop the menu
-        self.hist_draft = ""        # what he had typed before he started browsing
+        self.hist_draft = ""        # what they had typed before they started browsing
         self.rs: str | None = None  # ctrl+r search: the query while searching, None when not
         self.rs_n = 0               # which match (0 = newest) the preview is on
         self.at_open, self.at_rows, self.at_sel = False, [], 0     # the @ file picker
@@ -328,7 +330,10 @@ class PromptInput(TextArea):
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
         event.stop()
         v = self.text
-        self.app.motion.hold()     # typing wins: the smoke and banner sweep hold still until he pauses
+        if MOUSE_JUNK.search(v):
+            self.value = MOUSE_JUNK.sub("", v)     # fires this again with the clean text
+            return
+        self.app.motion.hold()     # typing wins: the smoke and banner sweep hold still until they pause
         self.app.input_label()
         self.app.typed(v)
         self.app.shell_cue(v.startswith("!"))
@@ -358,7 +363,7 @@ class PromptInput(TextArea):
 
     async def paste_image(self) -> bool:
         """A picture on the clipboard shows in the box as [image N]; on send it becomes @.autogod/pastes/....png, which
-        the normal @image attach sends with the message (Jack, 2026-11-03: say image, not the path). False when there
+        the normal @image attach sends with the message (say image, not the path). False when there
         is no picture."""
         rel = await asyncio.to_thread(grab_clipboard_image, self.app.cwd)
         if not rel:
@@ -405,7 +410,7 @@ class PromptInput(TextArea):
             event.stop()
             event.prevent_default()           # or TextArea's own paste handler types it in as well
         # Else a one-line paste: TextArea._on_paste types it. Textual calls every class's handler down the MRO, so
-        # calling super() here too typed every terminal paste twice (2026-12-09 first-run test).
+        # calling super() here too typed every terminal paste twice (first-run test).
 
     async def _paste_special(self, raw: str) -> bool:
         """The pastes that are not plain typing: a screenshot (empty paste), dropped files, several lines. True when
@@ -468,7 +473,8 @@ class PromptInput(TextArea):
                 event.prevent_default()
                 return
             self.rewind_close()                       # any other key: the list closes and the key types
-        elif event.key == "escape" and self.rs is None and not self.at_open and not self.menu_open:
+        elif (event.key == "escape" and self.rs is None and not self.at_open and not self.menu_open
+              and not getattr(getattr(self.app, "eye", None), "hands_free", False)):   # /voice: esc always leaves it
             if getattr(self.app, "ghost", ""):
                 self.app.cancel_predict()
                 event.stop()

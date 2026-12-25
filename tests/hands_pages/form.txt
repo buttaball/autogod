@@ -1,0 +1,28 @@
+GNOME on Wayland. Open windows: Opera GX: Create your account - Maple Library - Opera; ptyxis: Terminal
+Focused: Opera GX: Create your account - Maple Library - Opera
+Its app: Opera GX
+-- in that window --
+[100] page tab 'Create your account - Maple Library' (selected)
+[101] button 'New tab'
+[102] button 'Search tabs'
+[103] button 'Back'
+[104] button 'Forward' (disabled)
+[105] button 'Reload'
+[106] entry "Address bar = ''"
+[107] entry "Address field = 'https://library.example.org/signup'"
+[108] button 'Add to bookmarks'
+[109] button 'Downloads'
+[110] heading 'Create your account'
+[111] entry "First name = ''"
+[112] entry "Last name = ''"
+[113] entry "Email = ''"
+[114] entry "Phone = ''"
+[115] entry "Password = ''"
+[116] combo box "Home branch = 'Choose a branch'"
+[117] check box 'Send me the monthly newsletter' (checked)
+[118] check box 'I agree to the library rules'
+[119] radio button 'Card by mail'
+[120] radio button 'Pick up at desk'
+[121] button 'Create account'
+[122] button 'Cancel'
+[123] link 'Already have a card? Sign in'

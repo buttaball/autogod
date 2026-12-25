@@ -1,0 +1,30 @@
+GNOME on Wayland. Open windows: Opera GX: Book a cabin - Pine Lake - Opera; ptyxis: Terminal
+Focused: Opera GX: Book a cabin - Pine Lake - Opera
+Its app: Opera GX
+-- in that window --
+[100] page tab 'Book a cabin - Pine Lake' (selected)
+[101] button 'New tab'
+[102] button 'Search tabs'
+[103] button 'Back'
+[104] button 'Forward' (disabled)
+[105] button 'Reload'
+[106] entry "Address bar = ''"
+[107] entry "Address field = 'https://cabins.example.com/book'"
+[108] button 'Add to bookmarks'
+[109] button 'Downloads'
+[110] heading 'Pick your dates'
+[111] entry "Check in = ''" (focused)
+[112] entry "Check out = ''"
+[113] button 'Previous month'
+[114] heading 'March 2027'
+[115] button 'Next month'
+[116] button 'Monday, March 8, 2027'
+[117] button 'Tuesday, March 9, 2027'
+[118] button 'Wednesday, March 10, 2027'
+[119] button 'Thursday, March 11, 2027'
+[120] button 'Friday, March 12, 2027'
+[121] button 'Saturday, March 13, 2027'
+[122] button 'Sunday, March 14, 2027'
+[123] button 'Monday, March 15, 2027'
+[124] combo box "Guests = '2 guests'"
+[125] button 'Check availability'

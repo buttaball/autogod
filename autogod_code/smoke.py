@@ -40,7 +40,7 @@ RAMP = ".,:;~+=*%&$"                                      # thin wisp -> thick s
 LEVELS = np.array([0.13, 0.18, 0.23, 0.29, 0.35, 0.42, 0.49, 0.57, 0.65, 0.74, 0.83])
 SX, SY = 3, 6           # samples per cell; a cell is about twice as tall as wide, so samples are square
 GRAY_MIN, GRAY_MAX = 26, 104
-SQUASH = (1.8, 2.4)    # left, right: how hard each side is pressed to its edge (Jack: barely under the text)
+SQUASH = (1.8, 2.4)    # left, right: how hard each side is pressed to its edge (barely under the text)
 TOP = 16.0             # depth of the top band in units (the tallest logo and its label line)
 EMAX, YMAX = 130, 120  # each side's canvas: columns in from its edge, rows down from the top
 REACH = 1.6            # side bands: the smoke shows out to this many band widths at most (the canvases hold smoke to about 1.75 left, 1.5 right)
@@ -274,11 +274,6 @@ def bar_cols(w: int) -> int:
     return band_cols(w) // 2
 
 
-def _canvas(side: int, sb: int) -> np.ndarray:
-    """One side's static smoke canvas, pinned to its own edge."""
-    return _build_side_all(side, sb, 0)[0]
-
-
 def compose(w: int, h: int, top_rows: int, left: np.ndarray, right: np.ndarray, sb: int, turn: float = 0.0):
     """The smoke for a w x h middle column whose logo takes top_rows rows: (chars per row, gray per cell).
     Fast vectorized composition: the two halves are slid in from their edges and blended across the middle.
@@ -307,7 +302,7 @@ def compose(w: int, h: int, top_rows: int, left: np.ndarray, right: np.ndarray, 
     far = _ss(1.0, 1.35, rr) * under
     show = _ss(1.35, 1.45, rr) * (1 - _ss(1.45, REACH, rr)) * under
     d = d * (1 - far + show)
-    # wisps through the logo band, so no pocket of it sits empty (Jack, 2026-11-18: one under the right wings, where
+    # wisps through the logo band, so no pocket of it sits empty (one under the right wings, where
     # the right canvas happens to thin out); thick smoke stays as it is, and they fade out where the chat starts
     nt = min(ny, int(top_rows * SY))
     if nt:

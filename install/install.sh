@@ -6,7 +6,7 @@
 set -eu
 
 REPO="${AUTOGOD_REPO:-https://github.com/jackdavisonpowell-eng/autogod}"
-REF="${AUTOGOD_REF:-v1.0.2}"
+REF="${AUTOGOD_REF:-v1.1.0}"
 HOME_DIR="${AUTOGOD_INSTALL_DIR:-$HOME/.local/share/autogod}"
 BIN_DIR="${AUTOGOD_BIN_DIR:-$HOME/.local/bin}"
 
@@ -14,12 +14,12 @@ say() { printf '\033[38;5;153m%s\033[0m\n' "$*"; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
 PY=""
-for c in python3.13 python3.12 python3.11 python3.10 python3; do
-  if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+for c in python3.14 python3.13 python3.12 python3.11 python3; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
     PY="$c"; break
   fi
 done
-[ -n "$PY" ] || die "AUTOGOD needs Python 3.10 or newer. Install it (python.org, or your package manager) and run this again."
+[ -n "$PY" ] || die "AUTOGOD needs Python 3.11 or newer. Install it (python.org, or your package manager) and run this again."
 "$PY" -c 'import venv' 2>/dev/null || die "Python's venv module is missing. On Debian/Ubuntu: sudo apt install python3-venv"
 command -v git >/dev/null 2>&1 || die "git is needed. Install git and run this again."
 

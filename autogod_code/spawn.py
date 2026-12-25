@@ -1,7 +1,6 @@
 """Another AUTOGOD in a new terminal window: the [+] in the top right corner (ui/clone.py).
 
-Jack, 2026-11-20: "a little button ... really inconspicuously ... so you don't have to open a whole new terminal and
-type autogod. It's just one button and it spawns another AUTOGOD terminal."
+
 
 The new one runs what the launchers run (`python -m autogod_code`, the Windows shortcut is `wt -d <home> <py> -m
 autogod_code`), in the folder this chat works in, as a fresh chat. The terminal is the one we are running in when

@@ -1,4 +1,4 @@
-"""What a stranger with Ollama hit on the first run (2026-12-09): an embedding model picked as the brain, a context
+"""What a stranger with Ollama hit on the first run: an embedding model picked as the brain, a context
 window nobody could see (Ollama silently cut AUTOGOD's prompt from 5,759 to 2,050 tokens), and thinking that never
 showed because Ollama streams it as `reasoning`, not llama.cpp's `reasoning_content`."""
 import asyncio

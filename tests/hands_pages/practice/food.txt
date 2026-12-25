@@ -1,0 +1,54 @@
+GNOME on Wayland. Open windows: Opera GX: Menu - Ember Noodle House - QuickBite - Opera; ptyxis: Terminal; Spotify: Spotify
+Focused: Opera GX: Menu - Ember Noodle House - QuickBite - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'Menu - Ember Noodle House - QuickBite' (selected)
+[10] button 'New tab'
+[11] button 'Search tabs'
+[12] button 'Back'
+[13] button 'Forward' (disabled)
+[14] button 'Reload'
+[15] entry "Address bar = ''"
+[16] entry "Address field = 'https://quickbite.example.com/ember-noodle'"
+[17] button 'Add to bookmarks'
+[18] button 'Downloads'
+    (the web page starts here)
+[100] link 'QuickBite'
+[101] heading 'Ember Noodle House'
+    25 to 35 min, $2.49 delivery
+[102] radio button 'Delivery' (checked)
+[103] radio button 'Pickup'
+[104] link 'Appetizers'
+[105] link 'Ramen'
+[106] link 'Sides'
+[107] link 'Drinks'
+[108] heading 'Pork Gyoza'
+    $6.50
+[109] button '+'
+[110] heading 'Edamame'
+    $4.00
+[111] button '+'
+[112] heading 'Tonkotsu Ramen'
+    $14.00
+[113] button '+'
+[114] heading 'Spicy Miso Ramen'
+    $14.50
+[115] button '+'
+[116] heading 'Chicken Karaage'
+    $8.00
+[117] button '+'
+[118] heading 'Thai Iced Tea'
+    $4.50
+[119] button '+'
+[120] heading 'Your order'
+    1 x Tonkotsu Ramen $14.00
+[121] button 'Remove Tonkotsu Ramen'
+[122] entry "Promo code = ''"
+[123] button 'Apply'
+    Tip
+[124] button '$2'
+[125] button '$4'
+[126] button '$6'
+[127] entry "Delivery instructions = ''"
+    Total $19.49
+[128] button 'Checkout'

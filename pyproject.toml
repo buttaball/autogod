@@ -10,7 +10,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Jack Davison Powell" }]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 keywords = ["llm", "coding-agent", "terminal", "llama.cpp", "local-llm", "tui"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -35,6 +35,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+# the open mic in /voice (`autogod setup voice` puts these in)
+openmic = ["livekit>=1.4,<2", "silero-vad-lite>=0.4,<0.5", "onnxruntime>=1.20"]
 
 [project.urls]
 Homepage = "https://github.com/jackdavisonpowell-eng/autogod"
@@ -50,10 +52,10 @@ version = { attr = "autogod_code.__version__" }
 include = ["autogod_code*"]
 
 [tool.setuptools.package-data]
-"autogod_code" = ["guides/*.md", "guides/*/*.md", "family_welcome.md"]
+"autogod_code" = ["guides/*.md", "guides/*/*.md", "family_welcome.md", "browser/README.md", "browser/extension/*", "browser/opera_mcp/*.py"]
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "UP", "SIM", "RUF"]

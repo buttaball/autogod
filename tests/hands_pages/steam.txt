@@ -1,0 +1,21 @@
+GNOME on Wayland. Open windows: steam: Steam; ptyxis: Terminal
+Focused: steam: Steam
+Its app: steam
+-- in that window --
+[100] link 'STORE'
+[101] link 'LIBRARY'
+[102] link 'COMMUNITY'
+[103] link 'PROFILE'
+[104] entry "Search by name = ''"
+[105] list item 'Orchard Keeper'
+[106] list item 'Star Barge'
+[107] list item 'Tiny Kingdoms'
+[108] list item 'Deep Signal'
+[109] heading 'Star Barge'
+[110] button 'PLAY'
+    Last played yesterday. 14 hours on record.
+[111] link 'Store Page'
+[112] link 'Achievements'
+[113] button 'Manage'
+[114] button 'Downloads - 1 item queued'
+[115] link 'Friends & Chat'

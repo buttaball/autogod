@@ -57,7 +57,7 @@ def test_a_compact_stubs_the_kept_part_but_sends_the_notes_request_whole(tmp_pat
     a.ready, a.client.complete = ready, complete
     assert asyncio.run(a._squash(4)) is True
     asked = sent[0]["messages"]
-    assert [m.get("content") for m in asked[1:-1]] == [m.get("content") for m in msgs]     # the request: untouched
+    assert [m.get("content") for m in asked[1:-1]] == [m.get("content") for m in msgs]     # the request: untouched (one system message: not a pool seat)
     kept = a.session.messages
     assert kept[0]["content"].startswith("[Summary of the earlier conversation]")
     results = [m for m in kept if m.get("role") == "tool"]

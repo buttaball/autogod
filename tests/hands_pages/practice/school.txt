@@ -1,0 +1,35 @@
+GNOME on Wayland. Open windows: Opera GX: Dashboard - Campus Online - Opera; ptyxis: Terminal; Spotify: Spotify
+Focused: Opera GX: Dashboard - Campus Online - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'Dashboard - Campus Online' (selected)
+[10] button 'New tab'
+[11] button 'Search tabs'
+[12] button 'Back'
+[13] button 'Forward' (disabled)
+[14] button 'Reload'
+[15] entry "Address bar = ''"
+[16] entry "Address field = 'https://campus.example.edu/dashboard'"
+[17] button 'Add to bookmarks'
+[18] button 'Downloads'
+    (the web page starts here)
+[100] link 'Dashboard'
+[101] link 'Courses'
+[102] link 'Calendar'
+[103] link 'Grades'
+[104] link 'Inbox (2)'
+[105] button 'Account'
+[106] heading 'My courses'
+[107] link 'MATH 1401 Statistics'
+[108] link 'ENGL 1102 Composition II'
+[109] link 'LOGT 2030 Intro to Logistics'
+[110] link 'HIST 2111 US History'
+[111] heading 'To do'
+[112] link 'Problem Set 9, MATH 1401, due tonight 11:59 PM'
+[113] link 'Essay draft 2, ENGL 1102, due Friday'
+[114] link 'Chapter 7 quiz, LOGT 2030, due Sunday'
+[115] link 'Discussion post 6, HIST 2111, due Monday'
+[116] button 'Show older'
+[117] heading 'Announcements'
+[118] link 'Library open 24 hours during finals'
+[119] link 'MATH 1401: exam 3 moved to December 10'

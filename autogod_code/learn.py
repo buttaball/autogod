@@ -1,24 +1,23 @@
-"""Learning: after a turn that took real work, or one Jack had to correct, the agent looks back at it once, in the
+"""Learning: after a turn that took real work, or one the user had to correct, the agent looks back at it once, in the
 same chat on the same seat, and may write down how it was done as a guide it can open in later chats
 (~/.autogod/guides/learned/).
 
 The trigger is read off the messages, no model needed: the turn that just ended used TRIGGER_CALLS or more tool
-calls, or a tool that failed and then the same kind of call working (a dead end, then the path that worked), or his
+calls, or a tool that failed and then the same kind of call working (a dead end, then the path that worked), or their
 newest message corrected the agent (CORRECTION below), or its own reply owned up to a mistake (while it also did
 some work). Incognito chats, phone turns and turns that already wrote a guide themselves are never reviewed, and a
 conversation is reviewed at most once per MIN_GAP_S. Subagents are reviewed in their own chat and seat.
 
-The review is the model itself, mid-chat (Jack, 2026-11-15: "it should not be a [second GPU box] reviewer, it should be the
-model itself, and review its own thing, because I don't want to interrupt another slot"). It is one more request
+The review is the model itself, mid-chat. It is one more request
 built the way the tl;dr and recap requests are: the real conversation plus one harness message, the normal system
 prompt and tool list (no tool_choice: that breaks Strata's cache here), so the seat's cache is hot and it reads
 almost nothing. Neither the harness message nor the answer is ever added to the chat: nothing shows but the one
 "learned:" line a save or patch already prints. It goes through side_ready like every side request, so it is
-skipped when anyone else is on the seat, and the UI cancels it the moment he sends anything.
+skipped when anyone else is on the seat, and the UI cancels it the moment they send anything.
 
 The model answers with one guide tool call (save or patch), or "none". Anything else, or any trouble, writes
 nothing. Guides are procedures, never facts about the user: that rule is in the prompt, and the guide tool refuses
-a learned guide that would overwrite one of his own.
+a learned guide that would overwrite one of their own.
 """
 from __future__ import annotations
 
@@ -27,7 +26,7 @@ import re
 import time
 
 from .messages import STAMP_LINE, _is_real_user_turn
-from . import guides, qwenstyle, site, toolrepair
+from . import guides, ondemand, qwenstyle, site, toolrepair
 from .subagents import what as _what
 
 TRIGGER_CALLS = 5      # a turn with this many tool calls is worth a look
@@ -45,7 +44,7 @@ PROMPT = ("[harness] Before you finish: did this turn teach a reusable procedure
 
 FAIL_MARKS = ("Error:", "Refused:", "Traceback (most recent call last)", "FAILED:")
 
-# His message starts like a correction, or says one outright. Cheap on purpose: a miss costs nothing, a false
+# Their message starts like a correction, or says one outright. Cheap on purpose: a miss costs nothing, a false
 # alarm costs one hot request that answers none.
 CORRECTION = re.compile(
     r"^\W*(no\b|nope\b|nah\b|wrong\b|incorrect\b|that'?s not\b|that is not\b|thats not\b|i said\b|i told you\b|"
@@ -69,18 +68,18 @@ def _turn(msgs: list[dict], turns: int = MAX_TURNS) -> list[dict]:
 
 
 def _newest_user(msgs: list[dict]) -> str:
-    """What he typed last, without the time stamp and harness tags ('' when there is none)."""
+    """What they typed last, without the time stamp and harness tags ('' when there is none)."""
     for m in reversed(msgs):
         if _is_real_user_turn(m):
             c = STAMP_LINE.sub("", str(m.get("content") or "").strip(), count=1).strip()
-            while c.startswith(("[mode:", "[sent while you were working]")) and "\n\n" in c:
+            while c.startswith(("[mode:", guides.HINT_TAG, ondemand.TAG, "[sent while you were working]")) and "\n\n" in c:
                 c = c.split("\n\n", 1)[1].lstrip()
             return c
     return ""
 
 
 def corrected(msgs: list[dict]) -> bool:
-    """Did his newest message correct the agent? A short message that starts like "no", "wrong", "that's not",
+    """Did their newest message correct the agent? A short message that starts like "no", "wrong", "that's not",
     "I said", "don't", "stop", or says "not what I asked" outright."""
     c = " ".join(_newest_user(msgs).split())
     return bool(c) and len(c) <= CORRECT_MAX and bool(CORRECTION.search(c))
@@ -163,7 +162,10 @@ def trigger(agent) -> str:
 
 async def _ask(agent, st) -> tuple[str, list[dict]]:
     """The one request: the chat as it is plus the harness line, the normal prompt and tools. (answer text, calls)."""
-    body = agent.payload([*agent.session.messages, {"role": "user", "content": PROMPT}], st.model)
+    did = _newest_user(agent.session.messages) + "\n" + str(agent.session.messages[-1].get("content") or "")
+    near = guides.match(agent.cfg.memory_dir, did, agent.policy.blocked_file, 6, loose=True)     # one request: it can't look first
+    ask = PROMPT + ("\nClosest guides there are:\n" + "\n".join(f"{n}: {d}" for n, d in near) if near else "")
+    body = agent.payload([*agent.session.messages, {"role": "user", "content": ask}], st.model)
     body["max_tokens"] = MAX_TOKENS
     body = agent.behind(body)             # this chat's own request, at the back of its card's line
     text: list[str] = []
@@ -197,8 +199,8 @@ async def review(agent) -> str:
         return ""
     _last[agent.session.path.stem] = time.time()
     try:
-        _, calls = await _ask(agent, st)      # no clock: his next message cancels it
-    except Exception as e:                # CancelledError is not an Exception: his next message still cancels it
+        _, calls = await _ask(agent, st)      # no clock: their next message cancels it
+    except Exception as e:                # CancelledError is not an Exception: their next message still cancels it
         _failed(agent, e)
         return ""
     for c in calls:
@@ -249,7 +251,7 @@ async def review_after(agent) -> str:
 
 
 def shown(at: str) -> str:
-    """A journal time as Jack reads it: Nov 15 7:12 PM."""
+    """A journal time as the user reads it: Nov 15 7:12 PM."""
     try:
         return time.strftime("%b %d %I:%M %p", time.strptime(at, "%Y-%m-%d %H:%M")).replace(" 0", " ")
     except ValueError:

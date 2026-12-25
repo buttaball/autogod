@@ -73,3 +73,7 @@ def default_update_command() -> list[str]:
         pass
     args[2] = cmd + " sh"
     return args
+
+# config.py: what /voice asks about when config.yaml has no voice_asks: "money" = only a press that pays, "all" = also
+# sending, deleting for good and acting as root when the sentence didn't ask for it
+VOICE_ASKS = "all"

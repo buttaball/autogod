@@ -1,0 +1,6 @@
+GNOME on Wayland. Open windows: ptyxis: Terminal; Opera GX: YouTube - Opera; org.gnome.Calculator: Calculator; org.gnome.Nautilus: Home; Spotify: Spotify
+Focused: ptyxis: Terminal
+Its app: ptyxis
+-- in that window --
+[100] terminal 'Terminal'
+[101] button 'New Tab'

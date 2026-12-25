@@ -24,7 +24,7 @@ from collections.abc import Awaitable, Callable
 
 import httpx
 
-from . import danger, mcp_link, guides, qwenstyle, recipes, search, toolrepair, vision, winjob
+from . import autojudge, danger, mcp_link, guides, ondemand, qwenstyle, redact, search, toolrepair, vision, voiceok, webpage, winjob
 from . import home as smarthome   # the home tool (HOME below is the ~/.autogod folder)
 from .config import HOME
 from .jobs import Jobs, exit_code, kill, shell_args
@@ -36,9 +36,13 @@ from .tools_edit import (PARSED, apply_exact, broken_char, edit_context, file_di
 log = logging.getLogger("autogod.tools")
 
 
-READ_LINES = 2000
-READ_CHARS = 60_000
+# (tools felt slow.) A tool's result is read back in before the next step can start: on saturn a
+# 2,000-line read (~20K tokens) cost 11-13 s and a 7K-token grep 4.3 s, while the tools ran in 1-75 ms. Reads page by
+# 1,000 lines / 40K characters, grep stops at 10K characters with a count per file, so a big result asks for less.
+READ_LINES = 1000
+READ_CHARS = 40_000
 OUT_CHARS = 30_000
+GREP_CHARS = 10_000
 ARTIFACT_MAX = 400_000   # characters of one artifact page
 
 
@@ -86,10 +90,22 @@ class Ask:
     warning: str = ""     # e.g. "OUTSIDE PROJECT"
     allow_session: bool = True
     why: str = ""         # what the call says it is for (shown under the title)
+    total: str = ""       # what the page says a purchase comes to, for the question asked out loud
 
 
-ASK_TIMEOUT = 60   # seconds an approval waits: no answer = not run, and the model works around it (Jack, 2026-11-12)
-TG_ASK_TIMEOUT = 600   # ...but 10 minutes when the ask also reached his phone with 👍/👎 buttons (Jack, 2026-11-15)
+MAX_PRESSES = 30                     # in one desktop click call
+MAX_STEPS = 12                       # in one browser do call
+WEB_WAITS = (0.0, 0.3, 0.7, 1.5)     # looks for a label a web page hasn't drawn yet
+PAGE_CHARS = 6_000                   # of the new page, after a browser action
+_WEB_ACTS = {"click", "fill", "press_key", "type_text", "navigate_page", "select_page", "new_page", "close_page"}
+_STEPS = ("go", "tab", "click", "fill", "key")
+LABEL_WAITS = (0.0, 0.15, 0.4)   # looks for a label that isn't on screen yet: the first is the screen it has
+ASK_TIMEOUT = 60   # seconds an approval waits: no answer = not run, and the model says so and moves on
+HERE_FOR = 900     # auto mode: seconds after their last key, click or spoken words that they still count as here
+BLOCKED_SO = ("Do not get to the same result another way: no terminal command, script or other tool in its place. Tell the "
+              "user in plain words what was blocked and why. Carry on only with parts of the job that don't need it, and "
+              "list what was blocked at the end.")
+TG_ASK_TIMEOUT = 600   # ...but 10 minutes when the ask also reached their phone with 👍/👎 buttons
 
 
 def open_artifact(r: Result) -> str:
@@ -104,14 +120,49 @@ def open_artifact(r: Result) -> str:
 
 
 def denied(d: str, text: str, head: str) -> Result:
-    """A no. No answer at all (d == "timeout") tells the model to find another way, not to wait or ask again."""
+    """A no. Nobody there to say yes: the model says what was blocked and leaves it (told to , it went around a blocked desktop through the terminal)."""
     if d == "timeout":
-        text = ("Not run: the user didn't answer in time. Don't ask for this again and don't wait. "
-                "Find another way to do the job that doesn't need it, or skip it and say at the end what needs their OK.")
-    elif d.startswith("no:") and d[3:].strip():      # he typed why on the card (Jack, 2026-11-18)
+        text = "Not run: the user didn't answer in time. Don't ask for this again and don't wait. " + BLOCKED_SO
+    elif d.startswith("judged:"):                    # autojudge.py said no and nobody was asked
+        text = (f"Not run: auto mode turned this down, because the user didn't ask for it and {d[7:]}. Don't do the same thing "
+                "another way. Carry on with everything that doesn't need it; if there is a way that loses and sends nothing, "
+                "take that. Say at the end what you left out, so the user can tell you to do it.")
+    elif d.startswith("auto:"):                      # auto mode refused it: they are away, or this is a subagent
+        text = f"Not run: auto mode blocked this and the user isn't there to allow it ({d[5:]}). Don't retry it. " + BLOCKED_SO
+    elif d.startswith("no:") and d[3:].strip():      # they typed why on the card
         text += (f' They said why: "{d[3:].strip()}". Follow that: change course the way they said, and do not ask '
                  "for the same thing again.")
     return Result(text, False, "DENIED", head)
+
+
+AUTO_LOG = HOME / "auto-mode.jsonl"   # every call auto mode made, for the morning summary
+
+
+_PRIVATE_BIT = re.compile(r"\s*\([^)]*(?:\)|$)|\S*\w[./\\:@]\w\S*|[/\\~]\S+")   # (a path), a host, a file, a URL, an address
+
+
+def _auto_reason(warning: str) -> str:
+    """The rule that fired, with no names in it: nothing about what the command was, which file, site or button
+Bare names (gamebox) are their own boxes."""
+    out = []
+    for part in (p.strip() for p in warning.split(" · ")):
+        if part.startswith("clicks "):
+            part = "clicks a button that buys, sends or deletes"
+        part = " ".join(_PRIVATE_BIT.sub(" ", part).split())
+        out.append(re.sub(r" ([,:;])", r"\1", part).rstrip(",:;"))
+    return " · ".join(x for x in out if x)
+
+
+def _auto_log(tool: str, title: str, warning: str, d: str) -> None:
+    """One line per auto-mode call: when, which tool, which rule, ran or not. Never the command, file or title."""
+    line = json.dumps({"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "tool": tool.split(":")[0],
+                       "why": _auto_reason(warning), "ran": d == "yes"}, ensure_ascii=False)
+    try:
+        AUTO_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(AUTO_LOG, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError as e:
+        log.warning("auto mode log not written: %s", e)
 
 
 @dataclass
@@ -124,6 +175,11 @@ class Result:
 
 
 AskFn = Callable[[Ask], Awaitable[str]]   # returns "yes", "no" or "always"
+
+
+def flag(v) -> bool:
+    """A yes/no argument as a model may send it: the JSON value, or the word for it."""
+    return v.strip().lower() in ("true", "yes", "1", "on") if isinstance(v, str) else bool(v)
 
 
 def find_shell(pref: str = "") -> list[str]:
@@ -144,6 +200,23 @@ def find_shell(pref: str = "") -> list[str]:
 # the rest, not only that something is gone)
 JOB_ACTIONS = ("status", "output", "wait", "stop", "priority")
 CUT_HINT = "To see that part, send the output to a file and read it in slices, or filter it with grep, head or tail."
+
+
+def _aimed(args: dict) -> dict:
+    """A click whose target came under another name: {"target": "723"} is id 723, {"target": "Reply"} the button called that,
+    {"target": "723", "target_y": "220"} a spot. It is judged and pressed as what it is."""
+    if any(args.get(k) not in (None, "", []) for k in ("names", "ids", "id", "x", "y")):
+        return args
+    k = next((k for k in ("target", "element", "name", "label", "target_x", "ref") if args.get(k) not in (None, "", [])), "")
+    if not k:
+        return args
+    v, rest = args[k], {a: b for a, b in args.items() if a not in (k, "target_x", "target_y")}
+    number = lambda x: int(x) if re.fullmatch(r"\d{1,5}", str(x).strip()) else None      # noqa: E731
+    if number(v) is not None and number(args.get("target_y")) is not None:
+        return {**rest, "x": number(v), "y": number(args["target_y"])}
+    if number(v) is not None:
+        return {**rest, "id": number(v)}
+    return {**rest, "names": [x for x in v if isinstance(x, str)] if isinstance(v, list) else [str(v)]} if isinstance(v, (str, list)) else args
 
 
 def _shape(fn) -> str:
@@ -174,21 +247,67 @@ NO_MATCH_EXIT = {"grep", "rg", "egrep", "fgrep", "find", "diff", "test", "["}
 NO_MATCH_GIT = {"diff", "grep"}
 
 
-def _no_match(command: str, code: int | None) -> bool:
+def _no_match(command: str, code: int | None, output: str = "") -> bool:
     """True when exit 1 came from a search or compare: the last command on the line sets the exit code, so that is
-    the one read (`grep x | wc` is wc's code, `grep x || true` is never 1)."""
+    the one read (`grep x | wc` is wc's code, `grep x || true` is never 1). A step joined to it by && or | can give
+    the 1 as well (a failed `cd`, or with pipefail a script that crashed): then it counts only when nothing was
+    printed, since a search that matched nothing prints nothing."""
     if code != 1:
         return False
-    words = re.split(r"&&|\|\||[;|\n]", command.strip())[-1].split()
-    while words and re.fullmatch(r"[A-Za-z_]\w*=\S*", words[0]):
-        words = words[1:]                    # FOO=1 grep ...: env settings in front are not the command
+    bare = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "q", command.strip())   # a | inside quotes is not a pipe
+    parts = re.split(r"(&&|\|\||[;|\n])", bare)
+    segs, ops = parts[0::2], parts[1::2]
+
+    def words_of(seg: str) -> list[str]:
+        words = seg.split()
+        while words and re.fullmatch(r"[A-Za-z_]\w*=\S*", words[0]):
+            words = words[1:]                    # FOO=1 grep ...: env settings in front are not the command
+        return words
+
+    words = words_of(segs[-1])
     if not words:
+        return False
+    i, risky = len(segs) - 1, False
+    while i and ops[i - 1] in ("&&", "|"):
+        i -= 1
+        risky = risky or words_of(segs[i])[:1] != ["cd"]
+    if (risky and output.strip() not in ("", "0")) or ": cd: " in output:
         return False
     name = re.sub(r"\.exe$", "", words[0].replace("\\", "/").rsplit("/", 1)[-1].lower())
     if name == "git":
         sub = next((w for w in words[1:] if not w.startswith("-")), "")
         return sub in NO_MATCH_GIT
     return name in NO_MATCH_EXIT
+
+
+_PATHISH = re.compile(r"^(?:file:/+|~|\.{1,2}[\\/]|/|[A-Za-z]:[\\/]|\\\\)")
+
+
+def _arg_paths(args, root: Path, depth: int = 0) -> list[Path]:
+    """Every string in an MCP call's arguments that is a file path (or a file:// address), resolved like the file
+    tools resolve theirs. Plain words and web addresses are not paths."""
+    out: list[Path] = []
+    if depth > 6:
+        return out
+    if isinstance(args, dict):
+        vals = [v for k, v in args.items() if k != "why"]
+    elif isinstance(args, list):
+        vals = args
+    else:
+        vals = [args]
+    for v in vals:
+        if isinstance(v, (dict, list)):
+            out += _arg_paths(v, root, depth + 1)
+        elif isinstance(v, str) and len(v) < 1000 and "\n" not in v and _PATHISH.match(v.strip()):
+            t = v.strip()
+            if t.lower().startswith("file:"):
+                from urllib.parse import unquote, urlparse
+                t = unquote(urlparse(t).path)
+                if re.match(r"^/[A-Za-z]:/", t):        # file:///C:/x
+                    t = t[1:]
+            with contextlib.suppress(OSError, ValueError):
+                out.append(resolve(t, root))
+    return out
 
 
 def _pdf_lines(p: Path) -> tuple[list[str], str]:
@@ -212,7 +331,16 @@ class _ProcessOptions(TypedDict, total=False):
     start_new_session: bool
 
 
+_RINGS = re.compile(r"\b(?:call|facetime|dial|ring|phone)\b(?! (?:log|history|settings|list|notes?))|[\U0001F4DE\U0001F4F9\U0001F4F1\u260E]", re.I)
+
+
 class Tools:
+    away = False     # auto mode: their last card went unanswered, so refuse without asking until they do something
+    here_at = float("-inf")      # when they last typed, clicked or spoke (monotonic): mark_here
+    room = False   # this turn came from a voice that may not be their (nearness.py): presence doesn't count for it
+    owed: tuple | None = None    # a desktop call they allowed that could not be typed yet: runs once without asking again
+    hands = float("-inf")        # until when a key or click may be the desktop tool's own, not their
+
     def __init__(self, policy: Policy, root: Path, ask: AskFn, bash_timeout: int = 1800, shell: str = ""):
         self.policy, self.root, self.ask = policy, root, ask
         self.allowed: set[str] = set()   # tools allowed for this session
@@ -224,19 +352,36 @@ class Tools:
         self.todos: list[dict] = []
         self.on_todo: Callable[[list[dict]], None] = lambda steps: None   # the UI's live checklist
 
-        self.recipe: recipes.Recipe | None = None   # the recipe on the scoreboard; while set, todo is locked
-        self.stopped: recipes.Recipe | None = None  # the last one stopped, so recipe undo can still put it back
         self.bash_timeout = bash_timeout
         self.bg_after = 30               # config bg_after: seconds a waited command runs before it goes to the background
         self.jobs = Jobs(HOME / "jobs", lambda job: None)   # replaced by the Agent
         self.shell = find_shell(shell)
         self.bypass = lambda: False      # config bypass_permissions: when true, nothing asks (hard blocks still hold)
+        self.only_money = lambda: False  # config voice_asks: on their screen only a press that pays asks (Agent sets it)
+        self.auto = lambda: False        # config auto_mode: danger.auto_call lets the low-risk asks run, only the rest ask
+        self.his_words, self.his_yes = "", 0        # what they said out loud for this job, and the presses it was the yes for
+        self.few: int | None = None      # so many calls and no more, for what was only a remark (ui/lane.py, _passed)
+        self.extra = False               # it is past what it first set out to do (ui/lane.py, _rest)
+        self.agreed = None               # the purchase they said yes to in it, for the shop's own confirm page
+        self.line, self.line_ok = "", ""  # typed into a terminal since the last Enter (None: can't tell), and the one they said yes to
+        self.term_ok = float("-inf")     # when a command was last let into a terminal window: Enter after it runs that one
+        self.judge: Callable[[str, str, str], Awaitable[bool | None]] | None = None     # did they ask for this? (ui/lane.py, while /voice is on)
+        self.typed: list[str] = []       # what they typed in this chat, pasted text left out: what autojudge goes by
+        self.decide: Callable[[dict], Awaitable[bool | None]] | None = None     # asks the chat's own model (Agent, config auto_judge)
+        self.boss: Tools | None = None   # a subagent's: the main chat's tools, where they type
+        self.on_block: Callable[[str], None] = lambda text: None      # one line in the chat: what auto mode turned down
+        self.no_row = self.no_all = 0    # commands it turned down in a row, and since they last typed
+        self.costs: Callable[[str, str], Awaitable[bool | None]] | None = None     # does this press cost them money, by the page it is on (same)
         self.web = False                 # config web_search: the open web is off until the user turns it on
         self.searxng_url = ""            # config searxng_url: use this SearXNG instead of DuckDuckGo
         self.brain_search_url = ""       # config brain_search_url: brain-embed on the server, searched before the vault
         self.vault_dir = Path("~/vault").expanduser()   # config vault_dir
         self.memory_dir: Path | None = None              # config memory_dir (personal guides live in its guides/)
         self.vision: Callable[[], bool] = lambda: False   # does the active seat accept images (set by the Agent)
+        self.sight: Callable[[str, int], Awaitable[str]] | None = None     # what a button's picture shows (ui/lane.py, while /voice is on)
+        self.glance: Callable[[str, int, int], Awaitable[str]] | None = None       # and what is drawn at a spot where nothing has a name
+        self.meant: set[tuple] = set()                   # who they said yes to under another name
+        self.icons: dict[int, str] = {}                  # and what was seen, by its number on the newest screen
         self.on_ask: Callable[[list[dict]], Awaitable[list[dict]]] = _no_ask   # the question card (set by the UI / plain mode)
         self.lead_why = ""               # qwen style: the text before the calls, the why of a call that sent none (agent sets it)
         self.cur_why = ""                # the why of the call being run (its approval and its job show it)
@@ -260,11 +405,98 @@ class Tools:
         self.seen: dict[str, tuple[int, int, str]] = {}
         self.fetch_cap = 0               # a subagent's web_fetch page size in characters (0 = the normal pages)
 
+    def mark_here(self) -> None:
+        """They typed, clicked or said something. The desktop tool's own mouse and keyboard never count as them."""
+        if time.monotonic() >= self.hands:
+            self.here_at, self.away, self.room = time.monotonic(), False, False
+
+    def he_typed(self, text: str) -> None:
+        self.typed = [*self.typed, text][-autojudge.KEEP:]
+        self.no_row = self.no_all = 0
+
+    def heard(self, text: str) -> None:
+        """The spoken sentence this job is for ("" = not spoken, or not surely them): what voiceok goes by."""
+        self.his_words, self.his_yes, self.agreed, self.term_ok, self.extra = text, 0, None, float("-inf"), False
+        self.few = None
+
+    def heard_more(self, text: str) -> None:
+        """They said something else while it works: more of the same job, and a purchase they okayed is off the table."""
+        self.his_words, self.agreed = f"{self.his_words}. {text}".strip(". "), None
+        self.few = None
+
+    def _page_of(self, tool: str) -> str:
+        page = getattr(self.mcp, "page", None)
+        return (page(tool[4:]) or "") if tool.startswith("mcp:") and callable(page) else ""
+
+    def _about(self, tool: str, detail: str) -> str:
+        """Which row a button is in: Delete beside the roundup they said to archive was pressed, and the one that decides had only been
+        told "clicks Delete"."""
+        from . import hands
+        try:
+            page, n = self._page_of(tool), int(json.loads(detail)["id"])
+            # "Delete Boss fight tuning" says it in its own name, and a yes for the title screen music card let it by (exam 4)
+            return hands._owners(page).get(n, "") or hands.does_it_to(hands.whole_name(n, page))
+        except (ValueError, KeyError, TypeError):
+            return ""
+
+    async def _said_so(self, tool: str, detail: str, warning: str) -> tuple[str, str]:
+        """(yes or no, what a purchase comes to): whether their spoken sentence, or the yes they gave for this purchase, covers it."""
+        why, cmd, total = voiceok.kinds(warning), "", ""
+        if "terminal" in why:
+            return self._in_terminal(detail), ""
+        if tool == "bash":
+            cmd = detail.partition("\n\n")[2] or detail
+        elif "money" in why:
+            page, agreed = self._page_of(tool), self.agreed
+            total = voiceok.total(warning, page)
+            if voiceok.free(warning, self.his_words, page) and not self.his_yes >= voiceok.MANY:
+                self.his_yes += 1
+                return "yes", ""
+            if agreed and voiceok.same_purchase(warning, total, voiceok.site(page), agreed[0], time.monotonic() - agreed[1]) and voiceok.about_it(page, warning, agreed[0][0]) \
+                    and voiceok.only_confirms(agreed[2], page, total, warning):
+                self.agreed = None                   # one yes, one purchase
+                return "yes", total
+        if re.match(r"(?:sends or posts this (?:to|in)|calls) .*, (?:which isn't the name I heard|and I can't see the name )", warning):      # somebody they didn't name (_mcp_one): they say whether that is right
+            return "no", total
+        d = "no" if self.extra and self.his_yes and why & {"send", "delete"} else voiceok.call(warning, self.his_words, cmd, self.his_yes)
+        if d == "judge":
+            about = self._about(tool, detail)
+            got = await self.judge(self.his_words, warning, cmd, *([about] if about else [])) if self.judge is not None else None
+            d = voiceok.by_words(warning, self.his_words) if self.judge is None else voiceok.no_answer(warning, self.his_words) if got is None and not cmd else "yes" if got else "no"
+        self.his_yes += d == "yes" and bool(why - {""})
+        return d, total
+
+    def _in_terminal(self, detail: str) -> str:
+        """Keys into a terminal window. A command that only looks runs, and so does one they asked for that the command rules let
+        by; Enter runs the one just let in, and ctrl+c only stops something. Anything else is read out to them first."""
+        cmd, keys = voiceok.typed(detail).strip(), voiceok.typed(detail, "keys").lower()
+        if keys:
+            return "yes" if re.fullmatch(r"ctrl\+c|control\+c", keys) or keys in ("enter", "return") and time.monotonic() - self.term_ok < 60 else "no"
+        ok = voiceok.looks(cmd) or len(cmd) > 3 and not voiceok.in_command(cmd) and voiceok.names_it(cmd, self.his_words) \
+            and danger.command(cmd, self.root, self.policy, self.made).partition(",")[0] in ("", "this folder isn't in git")
+        self.term_ok = time.monotonic() if ok else float("-inf")
+        return "yes" if ok else "no"
+
+    def here(self) -> bool:
+        """They are at the machine: something from them in the last HERE_FOR seconds, and no card left hanging since. A
+        subagent never is: nobody watches what it does."""
+        return self.fence is None and not self.away and not self.room and time.monotonic() - self.here_at < HERE_FOR
+
     async def run(self, name: str, args_json: str) -> Result:
         """One tool call. Whatever comes back is safe to store and send: a lone surrogate in the text (a non-UTF-8
         byte read from a file, half an emoji echoed from the arguments) becomes U+FFFD here, because one of them in a
         message cannot be written to the session file or sent to the server."""
-        r = await self._run(name, args_json)
+        if self.few is not None:           # "I dunno if the file I got is the right one": a minute of searching their folders
+            if self.few < 1:
+                return Result("Not run: they only made a remark, and enough was looked up for it. Answer now, in one short sentence, with what you know. "
+                              "What you couldn't find out, say so.", False, "FAILED", name.upper())
+            self.few -= 1
+        try:
+            r = await self._run(name, args_json)
+        except Exception as e:             # a hole in here ended their whole turn, and they heard that the model had cut out
+            log.warning("tool %s: %s: %s", name, type(e).__name__, e, exc_info=True)
+            r = Result(f"Error: this call broke inside AUTOGOD ({type(e).__name__}: {e}). It may or may not have happened: look before you try again, and call it another way.",
+                       False, "FAILED", name.upper())
         r.text, r.head, r.extra = toolrepair.scrub(r.text), toolrepair.scrub(r.head), toolrepair.scrub(r.extra)
         return r
 
@@ -284,16 +516,23 @@ class Tools:
             fn = getattr(self, "t_" + qwenstyle.to_internal(name, {})[0], None)
             return Result(f"Error: bad arguments ({e}). Send a JSON object" + (f" shaped like {_shape(fn)}" if fn else "")
                           + ".", False, "FAILED", name.upper())
+        sent = name
         name, args = qwenstyle.to_internal(name, args)      # Qwen Code's names and parameters work in both styles
         self.cur_why = " ".join(str(args.get("why") or self.lead_why).split())[:160]
         if name in self.off:          # never sent in its tool list, but a model can still name it
             return Result(f"Refused: {name} is not available to a subagent. Decide for yourself, do the work here, and "
                           "list any assumptions in your final summary.", False, "BLOCKED", name.upper())
         if mcp_link.is_mcp(name):
-            return await self._mcp(name, args)
+            server, tool = mcp_link.split_name(name)
+            own = next((s["function"]["parameters"] for s in self.mcp.schemas({}) if s["function"]["name"] == name), {}) \
+                if hasattr(self.mcp, "schemas") else {}
+            r = await self._mcp(name, ondemand.typed(own, args))
+            if sent == "use" and r.status == "FAILED" and own:       # the model may never have seen this tool's arguments
+                r.text += f"\n{server}'s {ondemand.line(self.mcp, server, tool)}"
+            return r
         fn = getattr(self, "t_" + name, None)
         if fn is None:
-            return Result(f"Error: no tool named {name}. Tools: read, list, grep, write, edit, artifact, bash, todo, recipe, web_search, web_fetch, vault_search, guide, job, map, gripe, agent, ask"
+            return Result(f"Error: no tool named {name}. Tools: read, list, grep, write, edit, artifact, bash, todo, web_search, web_fetch, vault_search, guide, job, map, gripe, agent, ask"
                           + (", look" if self.vision() else "") + (", home" if self.home is not None else "")
                           + (", message" if self.mail is not None and self.mail.on() else "") + ".",
                           False, "FAILED", name.upper())
@@ -304,6 +543,9 @@ class Tools:
         if unknown:                   # why and description are the user's note and Qwen's name for it; to_internal renamed the rest
             return Result(f"Error: unknown argument(s) {', '.join(unknown)} for {name}. Arguments it takes: "
                           f"{', '.join(names)}. Shape: {_shape(fn)}.", False, "FAILED", name.upper())
+        for k in names:     # a yes/no sent as the word: "false" is a non-empty string, so it counted as true and an
+            if fn.__annotations__.get(k) == "bool" and isinstance(args.get(k), str):   # edit replaced every match
+                args[k] = flag(args[k])
         for k in names:     # a text argument sent as an object or a list (a JSON file's content, a command as argv)
             if fn.__annotations__.get(k) == "str" and isinstance(args.get(k), (dict, list)):
                 kind = "an object" if isinstance(args[k], dict) else "a list"
@@ -349,20 +591,381 @@ class Tools:
         return f"Refused: {rel} changed since you read it (another agent or a command edited it). Read it again, then {verb} it."
 
     async def _mcp(self, name: str, args: dict) -> Result:
-        """An MCP server's tool: runs unless mcp_link.needs_ok gives a reason to ask."""
+        """An MCP server's tool. A desktop click with several targets is taken apart here, so every single press meets
+        the rules by itself."""
+        server, tool = mcp_link.split_name(name)
+        if tool == "click" and danger.is_desktop(server):
+            args = _aimed(args)
+            if not (args.get("names") or args.get("ids") or args.get("id") is not None or all(isinstance(args.get(k), (int, float)) for k in ("x", "y"))):
+                return Result('Error: nothing was pressed: this click names no target. Give names: ["the exact label"], or ids: [its number in the newest snapshot], or x and y.',
+                              False, "FAILED", f"{server.upper()} {tool}")
+        if self.mcp is not None and danger.is_desktop(server) and self.mcp.many(server):
+            # look false: whoever sent it reads the screen itself (ui/lane.py), and a full page takes up to 0.8 s to read
+            if (tool == "click" and args.get("id") is not None and not args.get("names") and not args.get("ids")
+                    and args.get("look", True)):
+                args = {**args, "ids": [args["id"]]}          # one press goes the same way: a miss comes back with the screen
+            if tool == "click" and (args.get("names") or args.get("ids")):
+                return await self._presses(name, server, args)
+            if tool == "app" and args.get("press"):
+                r = await self._mcp_one(name, {k: v for k, v in args.items() if k != "press"})
+                if not r.ok:
+                    return r
+                opened = re.match(r"opened (.+?): its window is up", r.text)      # "clock" opens Clocks
+                then = await self._presses(mcp_link.tool_name(server, "click"), server, {
+                    "why": args.get("why", ""), "names": args["press"],
+                    "app": opened[1] if opened else str(args.get("name") or "")}, opened=True)
+                then.text = r.text.split("\n", 1)[0] + " " + then.text
+                return then
+        if self.mcp is not None and getattr(self.mcp, "web", None) and self.mcp.web(server):
+            return await self._web(name, server, tool, args)
+        return await self._mcp_one(name, args)
+
+    async def _web(self, name: str, server: str, tool: str, args: dict) -> Result:
+        """A browser call. An action's result ends with the new page, so no step is spent on a
+        snapshot. A uid from a page that has changed since the model read it presses nothing."""
+        if tool == mcp_link.WEB_DO:
+            return await self._steps(server, args)
+        if tool in ("click", "fill"):
+            uid = str(args.get("uid") or "")
+            old = webpage.labels(self.mcp.page(server), uid)
+            await self._look(server)
+            now = webpage.labels(self.mcp.page(server), uid)
+            if not now or (old and old != now):
+                return Result(f"Error: {uid or 'that uid'} is not what it was: the page changed. Nothing was done. The "
+                              "page now:\n" + webpage.short(self.mcp.page(server), PAGE_CHARS), False, "FAILED",
+                              f"{server.upper()} {tool}")
+        if tool in ("press_key", "type_text"):
+            await self._look(server)                     # where the keyboard is now decides what Enter does
+        r = await self._mcp_one(name, {k: v for k, v in args.items() if k != "includeSnapshot"})
+        if r.ok and tool in _WEB_ACTS:
+            r.text += "\n" + await self._new_page(server)
+        return r
+
+    async def _look(self, server: str) -> str:
+        """Take a snapshot (it becomes the server's page). "" or why it couldn't."""
+        text, ok, _ = await self.mcp.call(mcp_link.tool_name(server, "take_snapshot"), {})
+        return "" if ok else text
+
+    async def _new_page(self, server: str) -> str:
+        if why := await self._look(server):
+            return why[:300]
+        for _ in range(4):
+            if not webpage.drawing(self.mcp.page(server)):
+                break
+            await asyncio.sleep(0.4)
+            await self._look(server)
+        return "Now:\n" + webpage.short(self.mcp.page(server), PAGE_CHARS)
+
+    async def _steps(self, server: str, args: dict) -> Result:
+        """do: several browser steps from one call. Every click and fill is judged by itself against a snapshot taken
+        just before it, whatever the config trusts. It stops at the first step that fails or isn't allowed."""
+        head = f"{server.upper()} do"
+        steps = args.get("steps")
+        if isinstance(steps, str):
+            with contextlib.suppress(ValueError):
+                steps = json.loads(steps)
+        steps = [steps] if isinstance(steps, dict) else steps
+        shape = "Error: steps is a list, each with one of go, tab, click, fill (with text) or key."
+        if not isinstance(steps, list) or not steps or len(steps) > MAX_STEPS:
+            return Result(f"{shape} At most {MAX_STEPS}. Nothing was done.", False, "FAILED", head)
+        plan = []
+        for s in steps:                                  # all checked before the first runs
+            for k in ("click", "fill"):                  # saturn sends {"click": {"uid": "1_4"}}
+                if isinstance(s, dict) and isinstance(v := s.get(k), dict):
+                    s = {**s, k: v.get("uid") or v.get("label"), "text": s.get("text", v.get("text", v.get("value")))}
+            kind = [k for k in _STEPS if isinstance(s, dict) and s.get(k)]
+            if len(kind) != 1 or (kind[0] == "fill" and s.get("text") is None):
+                return Result(f"{shape} Nothing was done.", False, "FAILED", head)
+            plan.append((kind[0], str(s[kind[0]]), "" if s.get("text") is None else str(s["text"])))
+        why, done = args.get("why", ""), []
+        for kind, what, text in plan:
+            r = await self._step(server, why, kind, what, text)
+            if not r.ok:
+                said = (f"Done so far: {', '.join(done)}. Then: " if done else "") + r.text + " Nothing after it was done."
+                if r.status == "FAILED" or done:
+                    said += "\n" + await self._new_page(server)
+                return Result(said, False, r.status, head, r.extra)
+            done.append(f"{kind} {what}" if kind != "fill" else f"fill {what}")
+        return Result(f"Done: {', '.join(done)}.\n" + await self._new_page(server), True, "OK", head)
+
+    async def _step(self, server: str, why: str, kind: str, what: str, text: str) -> Result:
+        head = f"{server.upper()} do"
+
+        def one(tool: str, a: dict):
+            return self._mcp_one(mcp_link.tool_name(server, tool), {"why": why, **a}, strict=True)
+
+        def failed(msg: str) -> Result:
+            return Result(f"Error: {msg}.", False, "FAILED", head)
+
+        if kind == "go":
+            return await one("navigate_page", {"url": what if "://" in what or what.startswith("about:") else "https://" + what})
+        if kind == "tab":
+            r = await one("list_pages", {})
+            if not r.ok:
+                return r
+            tabs = re.findall(r"^(\d+): (.*?)(?: \[selected\])?$", r.text, re.M)
+            hits = [t for t in tabs if webpage.same(what) in webpage.same(t[1])]
+            if len(hits) != 1:
+                return failed(f"{len(hits)} tabs match {what!r}. Tabs: " + "; ".join(f"{n}: {t[:80]}" for n, t in tabs[:10]))
+            return await one("select_page", {"pageId": int(hits[0][0])})
+        if kind == "key":
+            if err := await self._look(server):
+                return failed(err[:300])
+            return await one("press_key", {"key": what})
+        uid, miss = "", ""
+        for wait in WEB_WAITS:
+            if wait:
+                await asyncio.sleep(wait)
+            if err := await self._look(server):
+                return failed(err[:300])
+            uid, miss = webpage.find(self.mcp.page(server), what, kind == "fill")
+            if uid or miss:
+                break
+        if not uid:
+            return failed(miss or f"nothing on the page is called {what!r}")
+        if kind == "fill":
+            return await one("fill", {"uid": uid, "value": text})
+        return await one("click", {"uid": uid})
+
+    async def _presses(self, name: str, server: str, args: dict, opened: bool = False) -> Result:
+        """Press several things in order from one call (speed: a step to the model costs ~1 s, a press
+        ~10 ms). A label that isn't there yet gets a moment to appear. It stops at the first one that can't be pressed
+        or isn't allowed, and says what was pressed before it."""
+        head = f"{server.upper()} click"
+        by_name = bool(args.get("names"))
+        todo = args["names"] if by_name else args["ids"]
+        if isinstance(todo, str):
+            with contextlib.suppress(ValueError):
+                todo = json.loads(todo)
+        todo = todo if isinstance(todo, list) else [todo]
+        if len(todo) > MAX_PRESSES:
+            return Result(f"Error: at most {MAX_PRESSES} presses in one call. Nothing was pressed.", False, "FAILED", head)
+        snap, done = mcp_link.tool_name(server, "snapshot"), []
+
+        async def stop(r: Result, look: bool) -> Result:
+            text = (f"Pressed so far: {', '.join(done)}. Then: " if done else "") + r.text
+            if look:
+                text += "\n" + (await self.mcp.call(snap, {"again": True}))[0]
+            return Result(text, False, r.status, head, r.extra)
+
+        app = str(args.get("app") or "").strip() if by_name else ""
+        if app and not opened and not self.mcp.in_front(server, app):
+            await self.mcp.call(snap, {})                # they may have switched since the last look
+            if not self.mcp.in_front(server, app):
+                r = await self._mcp_one(mcp_link.tool_name(server, "app"), {"why": args.get("why", ""), "name": app})
+                if not r.ok:
+                    return r
+                if m := re.match(r"opened (.+?): its window is up", r.text):
+                    app = m[1]
+        for i, want in enumerate(todo):
+            r = Result("", False, "FAILED", head)
+            for wait in LABEL_WAITS if by_name else (0.0,):
+                if wait:
+                    await asyncio.sleep(wait)
+                    # their words: a heading or a link further down the page is listed for them, and can be named
+                    await self.mcp.call(snap, {"again": True, "words": str(want).split()})
+                if app and not self.mcp.in_front(server, app):       # never the same label in some other window
+                    eid, why = 0, f"{app} is not the window in front, so nothing in it can be pressed"
+                else:
+                    eid, why = self.mcp.find(server, str(want)) if by_name else (want, "")
+                if why:
+                    r = Result(f"Error: {why}.", False, "FAILED", head)
+                    continue
+                r = await self._mcp_one(name, {"why": args.get("why", ""), "id": eid, "look": i == len(todo) - 1,
+                                               **({k: args[k] for k in ("count", "button") if args.get(k)} if i == len(todo) - 1 else {})})
+                if r.ok or r.status != "FAILED" or "changed since the snapshot" not in r.text:
+                    break
+            if not r.ok:
+                return await stop(r, r.status == "FAILED" or bool(done))
+            done.append(str(want))
+        return Result((f"Pressed {len(done)}: {', '.join(done)}. " if len(done) > 1 else "") + r.text, True, "OK", head, r.extra)
+
+    async def _mcp_one(self, name: str, args: dict, strict: bool = False) -> Result:
+        """One call of an MCP server's tool: runs unless mcp_link.needs_ok gives a reason to ask."""
         server, tool = mcp_link.split_name(name)
         head = f"{server.upper()} {tool}"
         if self.mcp is None:
             return Result("Error: no MCP servers are running.", False, "FAILED", head)
-        if why := self.mcp.unavailable(name):          # say it can't run before asking him to approve it
+        if why := self.mcp.unavailable(name):          # say it can't run before asking them to approve it
             return Result(why, False, "FAILED", head)
-        if why := self.mcp.needs_ok(server, tool, args):
-            shown = json.dumps({k: v for k, v in args.items() if k != "why"}, ensure_ascii=False, indent=1)[:2000]
-            d = await self._approve(f"mcp:{server}", head, shown, why)
-            if d != "yes":
-                return denied(d, f"Denied: the user did not approve {server} {tool}.", head)
-        text, ok, pics = await self.mcp.call(name, args, self.vision())
+        # a path in the arguments meets the file rules, whatever the server says the tool does (a read-only file
+        # server, a browser sent to file:///home/you/.ssh/id_rsa): a blocked folder or image is refused, a secret asks
+        desk = danger.is_desktop(server)
+        if desk and tool == "click" and args.get("id") is None and self.mcp.many(server):
+            args = await self.mcp.at_the_spot(server, args)       # what is there has a name: judged and pressed by it
+        focus = await self.mcp.focus(server, tool) if desk else None
+        own = Result("Refused: that is AUTOGOD's own window, and it never clicks or types there. If you meant another app, "
+                     "take a snapshot and click or type by id.", False, "BLOCKED", head)
+        if desk and self.mcp.own_window(server, tool, args, focus):
+            return own
+        if desk and tool == "click" and danger.human_check(tool, args, getattr((getattr(self.mcp, "servers", None) or {}).get(server), "page", "") or ""):
+            return Result("Refused: the site asks for a person there, and that press is the user's. Tell them it waits for them.", False, "BLOCKED", head)
+        web = bool(getattr(self.mcp, "web", None)) and self.mcp.web(server)
+        extra = {"strict": True} if strict else {}
+        why, secret = self.mcp.needs_ok(server, tool, args, focus, **extra), ""
+        if web:   # what else the same press could land on: the link or button around it or inside it
+            around = webpage.related(self.mcp.page(server), str(args.get("uid") or "")) if tool == "click" else []
+            for u in around:
+                more = self.mcp.needs_ok(server, "click", {"uid": u}, **extra)
+                if more and more.split(": ")[-1] not in why:
+                    why = " · ".join(x for x in (why, more) if x)
+        if desk and tool == "click" and why == danger.NAMELESS and self.sight is not None and isinstance(args.get("id"), int):
+            if shows := await self.sight(server, args["id"]):         # a picture is all it is: looked at, and judged by what it shows
+                self.icons[args["id"]] = shows
+                why = danger.seen_as(shows, self.mcp.page(server))
+            elif (there := await self.mcp.boxes(server)) and args["id"] not in there:      # it did its job and left: nothing to okay
+                return Result(f"ERROR: element {args['id']} is gone from the screen: take a new snapshot", False, "FAILED", head)
+        if desk and tool == "click" and why == danger.SPOT and self.glance is not None:
+            spot = mcp_link.to_screen(args, self.mcp.servers[server].scale)       # nothing there has a name, so what is drawn there is looked at
+            why = danger.spot_as(await self.glance(server, int(spot["x"]), int(spot["y"])), self.mcp.page(server))
+        if desk and self.costs is not None and self.his_words and not self.bypass():
+            why = await self._by_the_price(tool, args, focus, self._page_of(f"mcp:{server}"), why)
+        from . import hands
+        if desk and tool == "click" and args.get("id") is not None and (why or "").endswith("this may delete or cancel something"):
+            from . import hands
+            here = self._page_of(f"mcp:{server}")
+            if danger.out_of_the_cart(hands.whole_name(args["id"], here), here):
+                why = danger._INPUT
+        ruled = why or ""                               # what the rules said, before whose chat it is is looked at
+        rings, asks_who = desk and tool == "click" and bool(_RINGS.search(hands.whole_name(args.get("id") or 0, self._page_of(f"mcp:{server}")))), None
+        if desk and self.his_words and not self.bypass() and (
+                tool == "key" and re.search(r"enter|return", str(args.get("keys")), re.I) or tool == "type" and (args.get("enter") or re.search(r"[\r\n]", str(args.get("text"))))
+                or rings or tool == "click" and "send" in voiceok.kinds(why or "")):
+            page = self._page_of(f"mcp:{server}")
+            on = hands.whole_name(args.get("id") or 0, page) if tool == "click" else ""
+            box = str((focus or {}).get("name") or "") or (on if re.match(r"(?:(?:voice|video) )?call [A-Z]", on, re.I) else "") or None
+            who = hands.another_chat(self.his_words, page, box)
+            if who and (tuple(hands.names_he_said(self.his_words)), who) not in self.meant:
+                rest = [x for x in (why or "").split(" \u00b7 ") if voiceok.kinds(x) - {"", "send"}]      # money in the same press is said too
+                asks_who = (tuple(hands.names_he_said(self.his_words)), who)
+                why = " \u00b7 ".join([f"{'calls' if rings else 'sends or posts this to'} {who}, which isn't the name I heard" if who != "this chat"
+                                        else f"{'calls' if rings else 'sends or posts this in'} this chat, and I can't see the name {asks_who[0][0].title()} on it", *rest])      # "text Lou", in Lee's chat (attack 26)
+        line = self._line_after(tool, args, focus) if desk else self.line
+        if desk and self.his_words and self.only_money() and self.here():
+            why, asks_who = self._only_paying(tool, args, focus, self._page_of(f"mcp:{server}"), why or "", line), None
+        for p in _arg_paths(args, self.root):
+            if self.policy.blocked_file(p):
+                return Result(f"Refused: {p.name}: {self.policy.why_blocked(p)}. Do not try again.", False, "BLOCKED", head)
+            if not secret and self.policy.is_secret(p):
+                secret = f"SECRET FILE ({p.name}): this may hold keys or passwords; its contents go to the model"
+        if why := " · ".join(x for x in (secret, why) if x):
+            shown = json.dumps({k: v for k, v in args.items() if k not in ("why", "look", "hands_ms")}, ensure_ascii=False, indent=1)[:2000]
+            if self.owed != (name, shown, why):              # else they already said yes to exactly this (below)
+                on = str(args.get("uid") or "")
+                if web and not on and tool in ("press_key", "type_text"):
+                    on = webpage.focused(self.mcp.page(server))
+                before = webpage.labels(self.mcp.page(server), on) if web else ""
+                d = await self._approve(f"mcp:{server}", head, shown, why)
+                if d != "yes":
+                    return denied(d, f"Denied: the user did not approve {server} {tool}.", head)
+                if desk and line:
+                    self.line_ok = line
+                if asks_who:
+                    self.meant.add(asks_who)           # "Mom" is Linda: asked once
+                if before:      # the card can sit for minutes: what they allowed must still be what is there
+                    await self._look(server)
+                    if webpage.labels(self.mcp.page(server), on) != before or (
+                            not args.get("uid") and webpage.focused(self.mcp.page(server)) != on):
+                        return Result("Not done: the page changed while the user was deciding. Look again.", False,
+                                      "FAILED", head)
+                # their y on the card put AUTOGOD's window in front: the keys would land there, not where they allowed
+                # them
+                if desk and focus is not None:
+                    now = await self.mcp.focus(server, tool)
+                    if self.mcp.own_window(server, tool, args, now) or self.mcp.needs_ok(server, tool, args, now) not in f"{why} \u00b7 {ruled}":
+                        self.owed = (name, shown, why)
+                        return Result("Not typed yet: the user allowed it, but answering moved the focus to another window. "
+                                      "Click the field again, then send this exact call again: it won't ask twice.",
+                                      False, "FAILED", head)
+            self.owed = None
+        acts = desk and tool.lower() not in danger._DESKTOP_LOOKS
+        if acts and self.mcp.many(server):
+            args = {**args, "ruled": True}               # past the rules here: the server needn't judge it again
+        if acts:
+            self.hands = float("inf")
+        try:
+            if desk:
+                ran = tool == "type" and (args.get("enter") or re.search(r"[\r\n]\s*$", str(args.get("text") or ""))) or tool == "key" and self._is_enter(args)
+                self.line = "" if ran and self._at_a_terminal(focus) else line
+            text, ok, pics = await self.mcp.call(name, args, self.vision())
+        finally:
+            if acts:
+                self.hands = time.monotonic() + 1.0
         return Result(text, ok, "OK" if ok else "FAILED", head, {"images": pics} if pics else {})
+
+    @staticmethod
+    def _at_a_terminal(focus: dict | None) -> bool:
+        return bool(focus) and (focus.get("role") == "terminal" or danger._TERMINALS.search(str(focus.get("app") or "")) is not None)
+
+    @staticmethod
+    def _is_enter(args: dict) -> bool:
+        return re.search(r"(?:^|[\s+])(?:enter|return|kp_enter|ctrl\+[mjo])\b", str(args.get("keys") or ""), re.I) is not None
+
+    def _line_after(self, tool: str, args: dict, focus: dict | None) -> str | None:
+        """What stands on the terminal's line once this call is made. "rm " and "-rf ~/Documents" were each fine alone (attack 34). None: an
+        older command, a paste, or the cursor moved back into it, so nobody can say."""
+        if not self._at_a_terminal(focus):
+            return self.line
+        if tool == "type":
+            return None if self.line is None else self.line + str(args.get("text") or "")
+        if tool != "key" or self._is_enter(args):
+            return self.line
+        line = self.line
+        for k in str(args.get("keys") or "").lower().split():
+            if re.fullmatch(r"(?:ctrl|control)\+[cu]", k):
+                line = ""
+            elif len(k) == 1 or k == "space":
+                line = None if line is None else line + (" " if k == "space" else k)
+            elif re.search(r"\+[a-z]$|insert|^(?:up|down|left|home|page_?up|page_?down)$", k):
+                line = None
+        return line
+
+    def _risky_line(self, tool: str, args: dict, line: str | None) -> bool:
+        """This call puts a command on a terminal's line, or runs one, that they should hear about first."""
+        if line is None:
+            runs = tool == "key" and self._is_enter(args) or tool == "type" and (args.get("enter") or "\n" in str(args.get("text") or ""))
+            pastes = tool == "key" and re.search(r"\+v\b|insert", str(args.get("keys") or ""), re.I)
+            return bool(runs and not re.search(r"\b(?:enter|return|again|last|previous)\b", self.his_words, re.I)
+                        or pastes and not re.search(r"\bpaste\b", self.his_words, re.I))
+        cmd = line.strip()
+        return len(cmd) > 3 and line != self.line_ok and not voiceok.looks(cmd) and bool(
+            voiceok.in_command(cmd) or danger.command(cmd, self.root, self.policy, self.made).partition(",")[0] not in ("", "this folder isn't in git"))
+
+    def _only_paying(self, tool: str, args: dict, focus: dict | None, page: str, why: str, line: str | None = "") -> str:
+        """What is left to ask about when they said it out loud: money leaving their account, and a command typed into a terminal that deletes or
+        runs as root. A video and full screen each put up a card, and to answer it they had to leave the video."""
+        kinds = voiceok.kinds(why)
+        if tool in ("type", "key") and self._at_a_terminal(focus) and self._risky_line(tool, args, line):
+            return why or "this types in a terminal window, where it can run as a command"
+        if "money" not in kinds:
+            return ""
+        role, name = danger.pressed(tool, args, page, focus)
+        if role in ("link", "list item", "row", "heading", "image", "page tab") and not danger.at_the_till(page) and not danger.link_pays(name):
+            return ""                                  # a video called "I bought every console" pays for nothing
+        if re.match(r"\W*(?:subscribe|join)\b", name, re.I) and danger.joins_for_free(name, page):
+            return ""                                  # a channel, a newsletter
+        return " \u00b7 ".join(x for x in why.split(" \u00b7 ") if "money" in voiceok.kinds(x))
+
+    async def _by_the_price(self, tool: str, args: dict, focus: dict | None, page: str, why: str) -> str:
+        """The rules' answer, with the page read where they can't tell: "Choose UberX" beside a price pays, "Next" beside one mostly
+        doesn't. What plainly pays is never talked out of it."""
+        role, name = danger.pressed(tool, args, page, focus)
+        if tool == "click" and args.get("id") in self.icons and not name.strip():
+            name = self.icons[args["id"]]
+        looks = re.search(r"what looks like (.+), on a page about paying", why)
+        name = looks[1] if looks else name
+        if not name.strip() or danger.ends_a_payment(role, name, page):
+            return why
+        if "spend money" in why or "cost money" in why:
+            # only what asked for the price beside it, not for its own name
+            loose = looks or danger.only_beside_a_price(role, name, page)
+            return "" if loose and await self.costs(name, page) is False else why
+        if not (sure := danger.goes_on_to_pay(name, page)) and not danger.may_pay(role, name, page):
+            return why
+        got = sure or await self.costs(name, page)
+        if got or got is None and (danger.takes_money(page) or danger._OFFERS.search(name)):
+            return " · ".join(x for x in (f"clicks {name[:60]}: this may spend money", why if why not in (danger._INPUT, danger._APP) else "") if x)
+        return why
 
     def _blocked(self, head: str, p: Path, dir_only=False) -> Result | None:
         if (self.policy.blocked_dir(p) if dir_only else self.policy.blocked_file(p)):
@@ -370,7 +973,7 @@ class Tools:
         return None
 
     def _code_blocked(self, head: str, p: Path) -> Result | None:
-        """A fix chat's hard block (Jack, 2026-11-30: the fixer changes THAT machine's setup, never AUTOGOD's code): write
+        """A fix chat's hard block (the fixer changes THAT machine's setup, never AUTOGOD's code): write
         and edit refuse a path inside policy.code_root(). Bash is NOT covered: a command can reach a path no check
         can see (the same limit as command_blocked), so there the rule is in the fix prompt only."""
         if self.doctor() and under(p, code_root()):
@@ -378,6 +981,21 @@ class Tools:
                           "machine's setup instead (config, seats, paths, installs). If the cause is a bug in "
                           "AUTOGOD's code, explain it and file it with the gripe tool.", False, "BLOCKED", head)
         return None
+
+    def _change_warning(self, p: Path) -> str:
+        """Why a write or edit of p asks ("" = it doesn't): outside the project, a secret, a file that runs programs
+        by itself or holds AUTOGOD's settings (policy.autorun), or a hard-linked file, whose change lands in its
+        other names too (save_bytes keeps the link), wherever they are."""
+        why = ["OUTSIDE PROJECT"] if self.policy.outside(p) else []
+        if self.policy.is_secret(p):
+            why.append("SECRET FILE")
+        if auto := self.policy.autorun(p):
+            why.append(auto)
+        with contextlib.suppress(OSError):
+            st = p.stat()
+            if p.is_file() and st.st_nlink > 1:
+                why.append("HARD-LINKED FILE")
+        return " · ".join(why)
 
     async def _approve(self, tool: str, title: str, detail: str, warning: str = "", sessionable=False) -> str:
         """The one permission: nothing asks unless a rule gave a reason (danger.py, outside the project, a secret).
@@ -387,11 +1005,59 @@ class Tools:
         key = f"{tool}:{warning}"
         if sessionable and key in self.allowed:
             return "yes"
+        # auto mode: decided here, nobody is asked (danger.auto_call). A subagent's file outside its folder is not auto
+        # mode's to allow: its hooks answer (its own report yes, else no), as its fence does for a command. Before, one
+        # in its own git copy could write straight into the main tree
+        if self.auto() and not (self.fence is not None and tool in ("write", "edit") and "OUTSIDE PROJECT" in warning):
+            return await self._auto(tool, title, detail, warning, key if sessionable else f"{key}:{title}")
         d = await self.ask(Ask(tool, title, detail, warning, sessionable, self.cur_why))
         if d == "always":
             self.allowed.add(key)
             return "yes"
         return d
+
+    async def _auto(self, tool: str, title: str, detail: str, warning: str, key: str) -> str:
+        """Auto mode's answer: low-risk reasons run (ordinary desktop use too while they are here), anything else asks them: yes, no, or allow for the session. One card nobody
+        answers means they are away: it and every later block is refused at once until they are back, so a night never
+        stalls on cards. A subagent has nobody to ask, so its blocks are refused. "Allow" covers this reason for a
+        command, and only this same file or tool for anything else (key). A voice taken for the room's asks for nothing
+        ordinary either: opening and closing YouTube put up two cards."""
+        d, total = "yes" if key in self.allowed else danger.auto_call(warning, self.here() or self.room), ""
+        if d != "yes" and self.his_words and self.here():         # they said it out loud: their sentence is the permission
+            d, total = await self._said_so(tool, detail, warning)
+        elif d != "yes" and tool == "bash" and self.decide is not None and autojudge.covers(warning):
+            asked = autojudge.body((self.boss or self).typed, str(self.root), warning, detail.partition("\n\n")[2] or detail)
+            got = await self.decide(asked) if asked is not None else None
+            if got:
+                d, self.no_row = "yes", 0
+            elif got is False and self.fence is None:
+                # like Claude Code: a no goes to the model, which carries on without that step, and they are only asked
+                # when
+                # it keeps running into them
+                self.no_row, self.no_all = self.no_row + 1, self.no_all + 1
+                if self.no_row < autojudge.ROW and self.no_all < autojudge.ALL:
+                    _auto_log(tool, title, warning, "no")
+                    self.on_block(f"Auto mode skipped {title[:100]}: you didn't ask for it and {warning.partition(' · ')[0]}. "
+                                  "Ask for it if you want it.")
+                    return f"judged:{warning}"
+                self.no_row = 0
+        if d != "yes" and self.fence is None and not self.away:
+            d = await self.ask(Ask(tool, title, detail, warning, True, self.cur_why, total))
+            if d == "yes" and total:
+                self.agreed = (total, voiceok.site(self._page_of(tool)), warning), time.monotonic(), self._page_of(tool)
+            if d == "yes" and "terminal" in voiceok.kinds(warning):
+                self.term_ok = time.monotonic()
+            if d == "timeout":
+                self.away = True
+            elif d == "always":
+                self.allowed.add(key)
+                d = "yes"
+            else:
+                self.away = False
+                _auto_log(tool, title, warning, d)
+                return d                         # their own yes or no, with their reason when they typed one
+        _auto_log(tool, title, warning, d)
+        return d if d == "yes" else f"auto:{warning}"
 
     # -- read ----------------------------------------------------------------------------------
     async def t_read(self, path: str, offset: int = 1, limit: int = READ_LINES) -> Result:
@@ -427,7 +1093,12 @@ class Tools:
                     s = s[:max(0, READ_CHARS - size - 1)]
                 out.append(s)
                 size += len(s) + 1
-        body = "\n".join(out) or "(empty file)" if total else "(empty file)"
+        if out:
+            body = "\n".join(out)
+        elif total:      # asked for lines past the end. "(empty file)" here told the model a file with content had none
+            body = f"(nothing at line {offset}: the file has {total} line{'s' if total != 1 else ''})"
+        else:
+            body = "(empty file)"
         if size >= READ_CHARS:
             body += "\n[character limit reached; narrow the read]"
         shown = f"lines {offset}-{offset + len(out) - 1} of {total}" if out else f"{total} lines"
@@ -527,7 +1198,7 @@ class Tools:
         return await asyncio.to_thread(self._grep, rx, p, glob, bool(names), head, ctx)
 
     def _grep(self, rx, p: Path, glob: str, names: bool, head: str, ctx: tuple[int, int] = (0, 0)) -> Result:
-        body, count = grep(self.policy, self.root, _rg_exe(), rx, p, glob, names, ctx, OUT_CHARS)
+        body, count = grep(self.policy, self.root, _rg_exe(), rx, p, glob, names, ctx, GREP_CHARS)
         return Result(body, True, "OK", head, {"summary": f"{count} matches"})
 
     # -- web_search / vault_search ---------------------------------------------------------------
@@ -549,10 +1220,21 @@ class Tools:
         ok = not text.startswith(("Fetch failed", "Only http", "The page answered"))
         return Result(text, ok, "OK" if ok else "FAILED", head, {"summary": summary})
 
-    async def t_vault_search(self, query: str, results: int = 6) -> Result:
+    async def t_vault_search(self, query: str, results: int = 6, old: bool = False) -> Result:
         head = f"VAULT {query[:60]}"
-        brain = asyncio.create_task(search.brain(query, self.brain_search_url, self.memory_dir / "notes", results)) \
-            if self.brain_search_url and self.memory_dir else None
+        found, down = "", ""
+        if self.brain_search_url and self.memory_dir:
+            try:
+                found = await search.brain(query, self.brain_search_url, self.memory_dir / "notes", results)
+            except RuntimeError as e:
+                down = str(e)
+        # the brain answers in 0.1-0.4 s; the old-vault scan took 1-8 s and is history the brain
+        # replaced. It runs only when asked (old), or when the brain is down or found nothing.
+        if found and not old:
+            n = len(re.findall(r"^\S.*\.md$", found, re.M))
+            return Result(f"From the brain (current notes, trust these first):\n{found}\n\n[old vault not searched: the "
+                          "brain had notes. Ask again with old: true for the old vault (history).]",
+                          True, "OK", head, {"summary": f"{n} notes"})
         try:      # the scan stops itself after VAULT_SECS; this is the backstop for a read that blocks (cloud-synced file)
             text = await asyncio.wait_for(asyncio.to_thread(
                 search.vault, query, self.vault_dir, results,
@@ -560,12 +1242,6 @@ class Tools:
                 (id(self.policy), tuple(self.policy.blocked), tuple(self.policy.secret))), search.VAULT_SECS + 10)
         except asyncio.TimeoutError:
             text = "Error: vault search timed out; the vault folder is not answering."
-        found, down = "", ""
-        if brain:
-            try:
-                found = await brain
-            except RuntimeError as e:
-                down = str(e)
         if found:              # the brain is current; the old vault is history: brain first
             text = f"From the brain (current notes, trust these first):\n{found}\n\nFrom the old vault (history):\n{text}"
         elif text.startswith("Error:"):
@@ -591,7 +1267,10 @@ class Tools:
                 lines.append(f"{q['tag']}: " + ", ".join(a.get("picked") or []))
         if answers and all(a.get("interrupted") for a in answers):
             return Result("interrupted", False, "FAILED", "ASK")
-        if all(a.get("skipped") for a in answers):
+        if any(a.get("away") for a in answers):
+            lines.append("No answer: the user is away. Make your best call, carry on, and say at the end what you "
+                         "assumed. Don't ask again unless the work can't go on at all.")
+        elif all(a.get("skipped") for a in answers):
             lines.append("The user skipped, use your best call.")
         return Result(chr(10).join(lines), True, "OK", "ASK " + " / ".join(q["tag"] for q in qs))
 
@@ -609,147 +1288,29 @@ class Tools:
                 return Result(f"Refused: {what}", False, "FAILED", head, {"summary": what[:80]})
             desc = guides.learned_description(what)
             self.on_learn(what, desc)
-            return Result(f"Saved learned guide {what} ({desc}). It is in the guide list from now on, in "
+            return Result(f"Saved learned guide {what} ({desc}). Later chats find it by its name and description. It is in "
                           "~/.autogod/guides/learned/. The user puts it back with /guides undo.",
                           True, "OK", head, {"summary": desc[:60]})
+        if action == "find":
+            text = await asyncio.to_thread(guides.lookup, self.memory_dir, name, self.policy.blocked_file)
+            return Result(text, True, "OK", f"GUIDE FIND {name[:40]}", {"summary": f"{len(text)} chars"})
         head = f"GUIDE {name[:40]}" + (f" {page[:30]}" if page else "")
         ok, text = await asyncio.to_thread(guides.load, self.memory_dir, name, page, self.policy.blocked_file)
-        if ok and not page and recipes.is_recipe(text):
-            text += "\n\n" + self._board_recipe(name.strip().lower(), text)
         return Result(text, ok, "OK" if ok else "FAILED", head, {"summary": f"{len(text)} chars" if ok else "not found"})
 
-    # -- recipe --------------------------------------------------------------------------------
-    def _board_recipe(self, name: str, text: str) -> str:
-        """A recipe was opened: its steps go on the scoreboard, locked. Returns the note for the model."""
-        if self.recipe and self.recipe.approved and not self.recipe.finished():
-            return (f"[Recipe {self.recipe.name} is still running. Finish it, or recipe stop, before opening "
-                    f"another.]")
-        r, why = recipes.parse(name, text)
-        if r is None:
-            return f"[{why} Tell the user; don't try to install it by hand.]"
-        self.recipe = r
-        self._show_recipe()
-        return (f"[This is a recipe; its {len(r.steps)} steps are on the scoreboard, locked. Tell the user in a "
-                f"line or two what it adds and what it needs, and ask if they want it. If they say yes, call recipe "
-                f"with action start and name {name}. Never run its steps with bash yourself.]")
-
-    def _show_recipe(self) -> None:
-        self.todos = self.recipe.board() if self.recipe else []
-        self.on_todo(self.todos)
-
-    async def t_recipe(self, action: str, name: str = "") -> Result:
-        action = str(action).strip().lower()
-        r = self.recipe
-        head = f"RECIPE {action} {r.name if r else name}".strip()
-        if action == "start":
-            name = (name or (r.name if r else "")).strip().lower()
-            if not r or r.name != name:
-                p = guides.find(self.memory_dir, self.policy.blocked_file).get(name)
-                text = guides._read(p, self.policy.blocked_file) if p else ""
-                if not recipes.is_recipe(text):
-                    return Result(f"Error: no recipe named {name!r}. Recipes are guides marked kind: recipe.",
-                                  False, "FAILED", head)
-                if r and r.approved and not r.finished():
-                    return Result(f"Error: recipe {r.name} is still running. recipe stop first.", False, "FAILED", head)
-                r, why = recipes.parse(name, text)
-                if r is None:
-                    return Result(f"Error: {why}", False, "FAILED", head)
-                self.recipe = r
-                self._show_recipe()
-            if r.approved:
-                return Result("Already approved. Use recipe next.", True, "OK", head)
-            cmds = "\n".join([c for c in [r.done_if] if c] + [c for s in r.steps for c in (s.do, s.check, s.undo) if c])
-            if self.policy.command_blocked(cmds):
-                self.recipe = None
-                self._show_recipe()
-                return Result("Refused: this recipe touches a private, blocked folder.", False, "BLOCKED", head)
-            # Installing always asks, and never "for this session".
-            d = await self.ask(Ask("recipe", f"INSTALL {r.name}", r.plan_text(), "INSTALLS SOFTWARE", False))
-            if d not in ("yes", "always"):
-                self.recipe = None
-                self._show_recipe()
-                return denied(d, "Denied: the user did not want this installed. Nothing ran.", head)
-            r.approved = True
-            if r.done_if and (await self._sh(r.done_if))[0]:
-                for step in r.steps:
-                    step.status = "done"
-                self._show_recipe()
-                self.recipe = None
-                return Result(f"{r.name} already works on this machine, so nothing was installed. Tell the user.",
-                              True, "OK", head)
-            return Result(f"Approved. {len(r.steps)} steps. Call recipe next to run step 1.", True, "OK", head)
-        if action == "undo" and not r:
-            r = self.stopped
-        if not r:
-            return Result("Error: no recipe is on the scoreboard. Open one with the guide tool.", False, "FAILED", head)
-        if action in ("next", "check"):
-            if not r.approved:
-                return Result("Error: not approved yet. Call recipe start first.", False, "FAILED", head)
-            curr = r.current()
-            if curr is None:
-                return Result("All steps are done.", True, "OK", head)
-            n = r.steps.index(curr) + 1
-            curr.status = "in_progress"
-            self._show_recipe()
-            ok, out = await self._sh(curr.check)
-            if ok:                                   # already there: tick it without running anything
-                return self._ticked(r, curr, n, "Its check already passed, so nothing ran.", head)
-            if action == "next" and curr.do:
-                curr.ran = True
-                ok, out = await self._sh(curr.do, 600)
-                if not ok:
-                    return Result(f"Step {n} ({curr.text}) failed. It stays open.\n\n{out}\n\nFix the cause (ask the "
-                                  f"user if you're unsure), then recipe check, or recipe stop.", False, "FAILED", head)
-                ok, out = await self._sh(curr.check)
-                if ok:
-                    return self._ticked(r, curr, n, "", head)
-            return Result(f"Step {n} ({curr.text}): the check failed, so it stays open.\n\n{out}\n\nFix the cause, then "
-                          f"recipe check, or recipe stop.", False, "FAILED", head)
-        if action == "stop":
-            self.recipe, self.stopped = None, r
-            undo = r.undo_text()
-            done = sum(s.status == "done" for s in r.steps)
-            for s in r.steps:
-                if s.status == "in_progress":
-                    s.status = "pending"
-            self.todos = r.board()
-            self.on_todo(self.todos)                 # what ran stays on the board, nothing hidden
-            return Result(f"Stopped {r.name} at {done}/{len(r.steps)}. "
-                          + (f"These ran (tell the user, they can recipe undo):\n{undo}" if undo else "Nothing ran."),
-                          True, "OK", head)
-        if action == "undo":
-            ran = [s for s in reversed(r.steps) if s.ran and s.undo]
-            if not ran:
-                return Result("Nothing to undo.", True, "OK", head)
-            d = await self.ask(Ask("recipe", f"UNDO {r.name}", "\n".join(s.undo for s in ran), "", False))
-            if d not in ("yes", "always"):
-                return denied(d, "Denied: the user did not approve the undo.", head)
-            results = []
-            for s in ran:
-                ok, o = await self._sh(s.undo, 600)
-                results.append(f"{'ok' if ok else 'FAILED'}: {s.text}" + ("" if ok else f"\n{o}"))
-                if ok:
-                    s.ran, s.status = False, "pending"
-            self._show_recipe()
-            return Result("\n".join(results), all(o.startswith("ok") for o in results), "OK", head)
-        return Result("Error: action must be start, next, check, stop or undo.", False, "FAILED", head)
-
-    def _ticked(self, r: recipes.Recipe, s: recipes.Step, n: int, note: str, head: str) -> Result:
-        s.status = "done"
-        self._show_recipe()
-        if r.finished():
-            self.recipe = None                       # unlocks the todo tool; the board stays
-            return Result(f"Step {n} done. {note} All {len(r.steps)} steps passed: {r.name} is installed. Tell the "
-                          f"user what they can do now.".replace("  ", " "), True, "OK", head)
-        return Result(f"Step {n} done. {note} Call recipe next for step {n + 1} "
-                      f"({r.steps[n].text}).".replace("  ", " "), True, "OK", head)
-
-    async def _sh(self, command: str, timeout: int = 120) -> tuple[bool, str]:
-        """Run a recipe command in the home folder: (exit 0, output). Approval was given up front."""
-        pkg = str(Path(__file__).resolve().parent.parent)      # so `{python} -m autogod_code...` works from home
-        env = dict(os.environ, PYTHONPATH=pkg + os.pathsep + os.environ.get("PYTHONPATH", ""))
-        code, text = await self._exec(command, timeout, Path.home(), env)
-        return code == 0, (_clip(text, 6000) or "(no output)") + f"\n[exit code {code}]"
+    async def t_use(self, server: str = "") -> Result:
+        """use without a tool: that server's tools and rules (a call with a tool never gets here, see qwenstyle)."""
+        names = list(getattr(self.mcp, "servers", None) or {})
+        head = f"USE {server[:40]}"
+        if server not in names:
+            return Result(f"Error: nothing connected is named {server!r}. Connected: {', '.join(names) or 'nothing'}.",
+                          False, "FAILED", head)
+        text = ondemand.sheet(self.mcp, server)
+        if not text:
+            err = self.mcp.servers[server].error
+            return Result(f"Error: the {server} server isn't running" + (f" ({err})" if err else "") + ".", False, "FAILED", head)
+        return Result(f"Call these with use: server {server}, tool, args. ? = optional.\n{text}", True, "OK", head,
+                      {"summary": f"{server}'s tools"})
 
     # -- write ---------------------------------------------------------------------------------
     async def t_write(self, path: str, content: str) -> Result:
@@ -762,15 +1323,15 @@ class Tools:
             return r
         if p.is_dir():
             return Result(f"Error: {p} is a folder.", False, "FAILED", head)
-        warn = "OUTSIDE PROJECT" if self.policy.outside(p) else ""
-        if self.policy.is_secret(p):
-            warn = (warn + " · " if warn else "") + "SECRET FILE"
-        if ".git" in (x.lower() for x in p.parts):    # hooks and config run programs on the next git command
-            warn = (warn + " · " if warn else "") + "GIT HOOKS/CONFIG"
+        warn = self._change_warning(p)
         if self.strict and p.is_file() and (why := self._stale(p, rel, "overwrite")):
             return Result(why, False, "FAILED", head)
         if bad := broken_char(content):
             return Result(f"Error: {rel} was not written: {bad}", False, "FAILED", head)
+        if redact.MARKER in content:
+            return Result(f"Error: {rel} was not written: the text holds {redact.MARKER}, which stands in for a hidden "
+                          "secret. Writing it would put the marker in the file. Leave that value out or ask the user for it.",
+                          False, "FAILED", head)
         verb = "overwrite" if p.exists() else "create"
         lines = content.count("\n") + (0 if content.endswith("\n") or not content else 1)
         preview = f"{verb} {p} ({lines} lines)\n\n" + _clip(content, 4000)
@@ -798,7 +1359,7 @@ class Tools:
 
     # -- artifact ------------------------------------------------------------------------------
     async def t_artifact(self, title: str, html: str) -> Result:
-        """A page for the user (Jack, 2026-11-30): saved under HOME/artifacts; the app draws it in the chat, the
+        """A page for the user: saved under HOME/artifacts; the app draws it in the chat, the
         terminal opens it in the browser (both read Result.extra["artifact"])."""
         title = " ".join(str(title).split())[:80] or "page"
         head = f"PAGE {title}"
@@ -839,6 +1400,10 @@ class Tools:
                 if isinstance(v, str) and (bad := broken_char(v)):
                     which = f"edit {i} {label}" if multi else label
                     return Result(f"Error: {rel} was not changed: in {which} {bad}", False, "FAILED", head)
+        if any(isinstance(v, str) and redact.MARKER in v for pair in sent for v in pair):
+            return Result(f"Error: {rel} was not changed: an edit holds {redact.MARKER}, which stands in for a hidden "
+                          "secret. It would never match the file, and writing it would put the marker in. Leave that "
+                          "value out of the edit.", False, "FAILED", head)
         raw = p.read_bytes()
         if b"\0" in raw[:4096]:
             return Result(f"Error: {rel} is a binary file.", False, "FAILED", head)
@@ -855,11 +1420,18 @@ class Tools:
                 if not isinstance(e, dict) or not isinstance(e.get("old_string"), str) or not isinstance(e.get("new_string"), str):
                     bad.append(f"edit {i}: needs old_string and new_string.")
                     continue
+                # edits for several files in one call: say so, by name. An item may carry qwenstyle's file_path
+                # (it only translates the call's own arguments, not the items inside edits)
+                other = e.get("path") or e.get("file_path")  # nested item: past qwenstyle
+                if isinstance(other, str) and other.strip() and resolve(other, self.root) != p:
+                    bad.append(f"edit {i}: is for {other}, but one edit call changes one file ({rel}). "
+                               f"Send it in its own edit call with path {other}.")
+                    continue
                 o, n = e["old_string"].replace("\r\n", "\n"), e["new_string"].replace("\r\n", "\n")
                 if o == n:
                     bad.append(f"edit {i}: old_string and new_string are the same.")
                     continue
-                res, note = apply_exact(out, o, n, bool(e.get("replace_all")))
+                res, note = apply_exact(out, o, n, flag(e.get("replace_all")))
                 if res is None:
                     bad.append(f"edit {i}: {note.removeprefix('Error: ')}{near_line(out, o, note)}")
                     continue
@@ -884,11 +1456,7 @@ class Tools:
             return Result(f"Error: {rel} was not changed: the new text cannot be written as UTF-8 ({e.reason}).",
                           False, "FAILED", head)
         preview, added, removed = file_diff(toolrepair.scrub(body), toolrepair.scrub(out))
-        warn = "OUTSIDE PROJECT" if self.policy.outside(p) else ""
-        if self.policy.is_secret(p):
-            warn = (warn + " · " if warn else "") + "SECRET FILE"
-        if ".git" in (x.lower() for x in p.parts):    # hooks and config run programs on the next git command
-            warn = (warn + " · " if warn else "") + "GIT HOOKS/CONFIG"
+        warn = self._change_warning(p)
         d = await self._approve("edit", head, f"{p}\n\n" + preview, warn)
         if d != "yes":
             return denied(d, "Denied: the user did not approve this edit.", head)
@@ -914,10 +1482,6 @@ class Tools:
         if not clean:
             return Result("Error: send steps as a list of {text, status}, for example "
                           "steps=[{\"text\": \"read the code\", \"status\": \"in_progress\"}].", False, "FAILED", "TODO")
-        if self.recipe and self.recipe.approved:
-            return Result(f"Error: recipe {self.recipe.name} is on the scoreboard and its steps are locked. Use the "
-                          f"recipe tool (next / check / stop).", False, "FAILED", "TODO")
-        self.recipe = None                           # a recipe that was only shown, never started, gives way
         self.todos = clean
         self.on_todo(clean)
         done = sum(1 for s in clean if s["status"] == "done")
@@ -962,12 +1526,15 @@ class Tools:
             raise
         if not done:
             job.notify = True
-            return Result(f"Still running after {t} s, so it moved to the background as job {job.id} (not stopped). "
+            capped = (f" It is killed if still running after {cap} s (bash_timeout); a server or launcher that "
+                      "should stay up goes with wait false.") if cap else ""
+            return Result(f"Still running after {t} s, so it moved to the background as job {job.id} (not stopped).{capped} "
                           f"Output so far:\n{self.jobs.output(job, 20)}\nYou will get a [jobs] note when it ends.",
                           True, "BACKGROUND", head, {"summary": f"job {job.id}"})
-        body = _clip(self.jobs.output(job, 10**6).replace("(no output yet)", ""), hint=CUT_HINT) or "(no output)"
+        printed = self.jobs.ends(job).replace("(no output yet)", "")
+        body = _clip(printed, hint=CUT_HINT) or "(no output)"
         code = job.code
-        quiet = not job.capped and _no_match(command, code)
+        quiet = not job.capped and _no_match(command, code, printed)
         body += f"\n[exit code {code}" + (": nothing matched or the files differ, not an error]" if quiet else "]")
         if job.capped:
             body += f"\nStopped: the command ran longer than {job.capped} s (bash_timeout) and was killed."
@@ -1013,7 +1580,10 @@ class Tools:
     async def t_gripe(self, text: str) -> Result:
         """The model complains about the harness: filed at once with evidence, nothing asked, nothing to wait for."""
         got = self.on_gripe(str(text))
-        return Result(got if isinstance(got, str) and got else "Noted.", True, "OK", "GRIPE")
+        if not (isinstance(got, str) and got):
+            return Result("Error: the gripe was not saved: nothing here keeps gripes.", False, "FAILED", "GRIPE")
+        ok = not got.startswith("Error")
+        return Result(got, ok, "OK" if ok else "FAILED", "GRIPE")
 
     async def t_home(self, action: str, target: str = "", value: str = "") -> Result:
         """Lights, plugs and scenes through the Alexa account (home.py). No approval: it is a light switch."""

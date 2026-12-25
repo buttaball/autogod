@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Callable
 
-from . import winjob
+from . import problems, winjob
 
 TAIL_BYTES = 64 * 1024     # how much of a job's output is kept in memory (the full output is in its log file)
 MAX_BASH = 4               # running shell jobs at once
@@ -89,8 +89,8 @@ class Jobs:
         if self.on_change:
             try:
                 self.on_change()
-            except Exception:
-                pass
+            except Exception as e:
+                problems.warn(f"The jobs line could not update: {type(e).__name__}: {e}", "jobs_changed")
 
     # -- starting ------------------------------------------------------------------------------
     async def start_bash(self, command: str, cwd: Path, shell: list[str], max_secs: int = 0) -> Job:
@@ -173,7 +173,9 @@ class Jobs:
                 job.status = "stopped"
             self._finish(job)
             raise
-        except Exception:
+        except Exception as e:
+            job._tail += (f"\n[AUTOGOD stopped this command: copying its output failed "
+                          f"({type(e).__name__}: {e})]\n").encode()
             kill(proc)
             _drop(rd)
             try:
@@ -213,8 +215,11 @@ class Jobs:
         except asyncio.CancelledError:
             _drop(rd)
             raise
-        except Exception:
-            pass
+        except Exception as e:                  # the job already ended: say so where its output is read, and stop
+            job._tail += (f"\n[AUTOGOD stopped copying the background process's output ({type(e).__name__}: {e}); "
+                          f"it may block once its output pipe fills. job stop stops it.]\n").encode()
+            problems.warn(f"Job {job.id}: copying a leftover process's output failed: {type(e).__name__}: {e}",
+                          f"job drain {job.id}")
         finally:
             f.close()
 
@@ -278,8 +283,25 @@ class Jobs:
         hint = CUT_HINT if job.kind == "bash" else ""
         return _clip("\n".join(rows[-max(1, lines):]), OUT_CHARS, hint) if rows else "(no output yet)"
 
+    def ends(self, job: Job) -> str:
+        """A finished command's output for the model. Only TAIL_BYTES are kept in memory: past that the start comes
+        from the log, and the cut says where the whole thing is (the tail alone read as if the output began there)."""
+        from .tools import OUT_CHARS
+        try:
+            size = job.log.stat().st_size if job.log else 0
+            if size <= TAIL_BYTES:
+                return self.output(job, 10**6)
+            half = OUT_CHARS // 2 - 500
+            with open(job.log, "rb") as f:
+                head = f.read(half)
+        except OSError:
+            return self.output(job, 10**6)
+        head, tail = (bytes(b).decode("utf-8", errors="replace").replace("\r\n", "\n") for b in (head, job._tail[-half:]))
+        return (f"{head}\n\n[... the middle is not shown. The whole output ({size:,} bytes) is in {job.log}: read it "
+                f"in slices or grep it. ...]\n\n{tail.rstrip()}")
+
     async def stop(self, job: Job) -> None:
-        job.notify = False       # he asked for it to stop: no note about it
+        job.notify = False       # they asked for it to stop: no note about it
         self._stop_left(job)     # a finished command's leftovers (a server it started with &)
         if job.status == "running":
             job.status = "stopped"

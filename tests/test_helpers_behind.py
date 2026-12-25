@@ -1,6 +1,5 @@
 """Helpers about this chat (tl;dr, recap, memory, learning) go as the chat's own request at the back of its card's line.
-As side requests the pool refused every one with 409 side_on_hot_chat (Jack, 2026-11-18: "learning breaks and then
-recaps break")."""
+As side requests the pool refused every one with 409 side_on_hot_chat."""
 import inspect
 from unittest.mock import Mock
 
@@ -25,7 +24,7 @@ def test_no_helper_is_sent_as_side_or_on_a_clock():
 
 def test_helpers_skip_cloud_seats(tmp_path):
     """On a Claude or Codex seat the helpers just don't happen: no probe, no request, no "failed" warning. They used to
-    reach llm.stream, which refuses every engine seat (Jack, 2026-11-30)."""
+    reach llm.stream, which refuses every engine seat."""
     import asyncio
     seat = Seat("opus", "OPUS 5.5", "", provider="claude", model="opus")
     client = Mock()

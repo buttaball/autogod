@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-import threading
 import time
 from pathlib import Path
 
@@ -36,7 +35,7 @@ def rewind_when(ts: float, now: float) -> str:
 
 
 class OverlayMixin:
-    """Methods CodeApp inherits (a pure move out of app.py, 2026-11-18). They share the app's state through self."""
+    """Methods CodeApp inherits (a pure move out of app.py). They share the app's state through self."""
     # -- menu ----------------------------------------------------------------------------------
     def menu_shown(self, m: Static, on: bool) -> None:
         """Show or hide the menu box (commands, @ files, rewind, ctrl+r). The welcome floats on the top layer, so it
@@ -59,7 +58,8 @@ class OverlayMixin:
         first = min(max(0, sel - room + 1), max(0, len(rows) - room))
         m.update(menu_text(rows[first:first + room], sel - first, max(20, wide - 2)))
 
-    # -- rewind: double-esc or /rewind lists his earlier messages; picking one cuts the chat back to before it --------
+    # -- rewind: double-esc or /rewind lists their earlier messages; picking one cuts the chat back to before it
+    # --------
     def open_rewind(self) -> None:
         if self.busy:
             self.chat_note("Busy. esc stops the turn first.", "warn")
@@ -110,11 +110,13 @@ class OverlayMixin:
             return
         sess = self.agent.session
         sess.truncate(row["i"])
+        self.agent.rewound()                          # the old size is not this chat's any more
         self._sent = bool(sess.messages)
         self.sync_newchat()                           # back to the first message = an empty chat: the welcome returns
         await self.chat.remove_children()
         self.steps = []
         self.render_history(sess.messages)
+        self.call_after_refresh(self.recount_crowded)   # rewound to a short chat: the logo comes back
         prev = " ".join(row["text"].split())
         prev = prev[:60] + "..." if len(prev) > 60 else prev
         self.chat_note(f"Rewound to before: {prev}. Files were not changed; use /undo for that.")

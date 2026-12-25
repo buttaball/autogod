@@ -1,7 +1,7 @@
 """Fitting a chat into a token budget, for compaction. Plain functions, no model, no I/O.
 
 Sizes are chars / 3, the same guess the rest of AUTOGOD makes. That is on the high side for prose and for JSON-escaped
-tool output, so a chat that fits by this guess fits for real. What it misses is measured (compact torture, 2026-11-14):
+tool output, so a chat that fits by this guess fits for real. What it misses is measured:
 logs, hex and other long runs with no spaces in them come to 1.14-1.88 characters per token, so chars / 3 called a real
 72K chat 30K, the pre-check let the request through and the card refused it. Those runs are counted at 2 characters per
 token and nothing else changes. The estimate is never lower than chars / 3, so anything that fit by the old guess still
@@ -145,6 +145,8 @@ def fit(msgs: list[dict], tokens: int, protect_first: bool = False) -> list[dict
 def is_overflow(text: str) -> bool:
     """A server's 'this request does not fit the context window' error, Strata's and llama.cpp's wording."""
     low = text.lower()
+    if "context deadline exceeded" in low:     # Go's words for a timeout (Ollama, a proxy in front of a server): the
+        return False                           # chat was squashed to "fit" when the server had only been slow
     return ("exceed" in low and "context" in low) or "exceed_context_size" in low
 
 

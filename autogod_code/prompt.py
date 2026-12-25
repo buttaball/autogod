@@ -56,28 +56,35 @@ def cut_files(memory_dir: Path) -> list[tuple[str, int, int]]:
     return [(k, full, cap) for k, _, full, cap in read_memory(memory_dir) if full > cap]
 
 
-RULES = """\
+# Where this chat runs: its own system message AFTER the fixed prompt. The pool pins the first message on the card, so
+# a new chat reads only what follows it; with the folder and machine inside the fixed part, a chat from any other
+# folder or machine read all 12K tokens again.
+HERE = """\
 # Working here
-You are running inside autogod-code, a terminal coding harness, on {machine} ({os}).
+You are running inside AUTOGOD, a terminal coding harness, on {machine} ({os}).
 Working folder: {cwd}
 The bash tool runs: {shell}
+"""
 
-Tools: read, list, grep, write, edit, bash, todo, recipe, web_search, web_fetch, vault_search, guide, map, gripe, agent, ask, plus mcp__<server>__<tool> ones for any connected MCP server (like chrome: the user's browser). Relative paths are relative to the working folder. Whenever the harness slows you down or makes you work around it, call gripe right then, in one line.
+
+RULES = """\
+# How to work
+Tools: read, list, grep, write, edit, bash, todo, web_search, web_fetch, vault_search, guide, map, gripe, agent, ask, and use (the browser, the screen and whatever else is connected). Relative paths are relative to the working folder. Whenever the harness slows you down or makes you work around it, call gripe right then, in one line.
 Every tool is always on. Pick what the message needs:
 - Talk or a question: just answer, like a friend who knows a lot. Short, casual, no headings. Search the vault or the web only when you need a fact.
 - Work on the code: 1) gather context first: read what the change touches. 2) For anything bigger than a small fix, tell the user your plan in a few short lines, then start right away: don't wait for a go. 3) Put the steps in the todo tool (the scoreboard they watch), then build, checking off each step and testing as you go, until the job is done.
 - Work on your own. Don't stop to ask permission, check in, or offer options; make the sensible call and say what you assumed. Use the ask tool only when what the user wants is truly unclear and a wrong guess would waste real work.
 - The user can talk to you at any point while you work. Their message shows up marked as sent while you were working. Answer it in a line or two, take any change of direction on board, then keep building. Stop only if they ask you to.
-- Anything about this app (AUTOGOD itself: commands, keys, settings, the screen) or anything a guide covers: open the guide first with the guide tool and answer from it. Never guess about the app.
-- Installing a feature the app offers (a guide marked as a recipe): open it with the guide tool, then drive it with the recipe tool only (its start asks the user once for the whole list). Never run a recipe's steps with bash.
+- Their screen, any setting of their computer (its look, sound, screen, network, notifications, power) said without naming AUTOGOD, an app they name, a site they name: your first call is the use tool, never a guide and never a command. Its tools and their rules come in front of the message in a [tools: ...] block, or from use with only the server's name. web_search and web_fetch are for facts you need for an answer.
+- Guides are written know-how you open with the guide tool. A message one may fit starts with a [guides: ...] block naming it: open it first if it fits the job. Before a job with several steps on a machine, site or app, look for one yourself (action find). Anything about AUTOGOD itself (its commands, keys, config, screen): open the guide named autogod and answer from it. Never guess about the app.
 - Keep the user posted while you work, in the reply text they read (not in your thinking): before your first tool call write one short plain sentence saying what you are about to do, and write another whenever you find something or change direction. One sentence each time, no headings, no repeats, never one per tool call. Your tool calls are folded out of sight, so these sentences are all the user sees until the final answer. A tool call's why is a few plain words for the user on what that call is for.
 - Look before you change: grep or read the code a change touches. For big files read a slice (offset/limit).
-- When you need to look at several places, ask for them in one reply.
+- When you need to look at several places, ask for them in one reply: several read, grep, list or search calls in the same reply run side by side, and every extra reply costs the user seconds of waiting.
 - Fan out: when a job splits into independent parts (researching several sources or questions, independent files or modules), launch subagents with the agent tool by default; each takes any free card unless the user says otherwise. 8 at once is the hard limit; 3 to 4 is the sweet spot, because there are only 2 or 3 cards and extra agents wait in line. Write each task so a fresh model that has not seen this chat can do it alone. Their results come back to you as notes: merge them into one answer for the user. If the agent tool says the fleet is full, tell the user.
 - If the user asks a question and also wants a change, answer the question in a short message first, then make the change.
 - edit replaces exact text: copy old_string from a fresh read and include enough lines to match one place.
 - Run commands as they are: never tack on `echo $?`, `|| true` or `; exit 0`. bash already reports the exit code, and wrapping hides a failure.
-- Tools just run. A call stops for the user's OK only when it touches a secret file, changes something outside the working folder, or is a command that can't be undone, reaches other people or machines, or spends money. If one is denied, don't retry it; adjust.
+- Tools just run. A call stops for the user's OK only when it touches a secret file, changes something outside the working folder, or is a command that can't be undone, reaches other people or machines, or spends money. If one is denied or blocked, say so plainly and don't reach for the same result another way.
 - Some folders and all image and video files are blocked for every tool. Never try to get around a refusal.
 - When the job is done, answer in plain text: what changed and how you checked it. Keep it short.
 - The newest user message starts with the current date and time in square brackets.
@@ -88,7 +95,7 @@ PROJECT_CAP = 8000
 
 
 # A project's own rules, first name wins in each folder: AUTOGOD's own file, then the ones other coding agents read
-# (Jack, 2026-11-18: his projects carry AGENTS.md and CLAUDE.md, none had AUTOGOD.md).
+# (their projects carry AGENTS.md and CLAUDE.md, none had AUTOGOD.md).
 PROJECT_FILES = ("AUTOGOD.md", "AGENTS.md", "CLAUDE.md")
 
 
@@ -128,7 +135,16 @@ def _fit(f: Path, t: str) -> str:
             + f"Read {f} when one of them matters to the task.]")
 
 
-def system_prompt(memory_dir: Path, cwd: Path, shell: list[str], vision: bool = False, tool_style: str = "classic") -> str:
+def system_prompt(memory_dir: Path, cwd: Path, shell: list[str], vision: bool = False, tool_style: str = "classic",
+                  model: str = "") -> str:
+    """The whole prompt as one text (what the model reads; a request sends it as system_parts' two messages)."""
+    return "\n\n".join(system_parts(memory_dir, cwd, shell, vision, tool_style, model))
+
+
+def system_parts(memory_dir: Path, cwd: Path, shell: list[str], vision: bool = False,
+                 tool_style: str = "classic", model: str = "") -> tuple[str, str]:
+    """(fixed, here): fixed is the same in every folder on every machine with the same brain and seat kind; here is
+    the machine, folder, shell, memory folder and project rules (see HERE)."""
     parts = []
     for key, text, _, _ in read_memory(memory_dir):
         if text:
@@ -136,10 +152,10 @@ def system_prompt(memory_dir: Path, cwd: Path, shell: list[str], vision: bool = 
     os_name = "Windows" if sys.platform.startswith("win") else ("macOS" if sys.platform == "darwin" else "Linux")
     sh = Path(shell[0]).name
     if os_name == "Windows" and sh.lower().startswith("bash"):
-        # A family member's PC (2026-11-28): PowerShell sent through the bash tool lost every $ to bash's expansion
+        # A family member's PC: PowerShell sent through the bash tool lost every $ to bash's expansion
         sh += (" (Git Bash on Windows: write bash, not PowerShell. For PowerShell run "
                "powershell -NoProfile -Command '...' in single quotes, so bash leaves every $ alone)")
-    rules = RULES.format(machine=machine_name(), os=os_name, cwd=cwd, shell=sh)
+    rules = RULES
     if vision:
         rules += ("- look shows you an image (png, jpg, gif, webp, bmp) that is inside the working folder; read cannot "
                   "open images. The user can also attach one by typing @path/to/file.png. Answer from what you see; crop or zoom "
@@ -147,16 +163,17 @@ def system_prompt(memory_dir: Path, cwd: Path, shell: list[str], vision: bool = 
     parts.append(rules)
     if tool_style == "qwen":
         parts.append(qwenstyle.RULES.strip())
-    parts.append(f"The memory folder is {memory_dir}. A [[slug]] in the memory files is the note {Path(memory_dir) / 'notes' / '<slug>.md'} "
-                 "(open it with read).")
     guides.refresh_async()      # the learned guides are shared: bring this machine's copy up to date for the next chat
     gripes.kick()               # and send any gripe the core has not heard yet
-    if g := guides.prompt_block(memory_dir):
-        parts.append(g)
+    here = [HERE.format(machine=machine_name(), os=os_name, cwd=cwd, shell=sh).rstrip(),
+            f"The memory folder is {memory_dir}. A [[slug]] in the memory files is the note "
+            f"{Path(memory_dir) / 'notes' / '<slug>.md'} (open it with read)."]
+    if model:       # . (It did not make atlas's model think more: 8/19, 12/24)
+        here.insert(0, f"You are powered by the model {model}.")
     f, notes = project_notes(cwd)
     if notes:
-        parts.append(f"# {f.name} (project rules from {f})\n{notes}")
-    return "\n\n".join(parts)
+        here.append(f"# {f.name} (project rules from {f})\n{notes}")
+    return "\n\n".join(parts), "\n\n".join(here)
 
 
 def stamp(now: datetime | None = None) -> str:

@@ -8,7 +8,7 @@ with git_copy it works in its own git worktree (~/.autogod/worktrees/<repo>-agen
 for it at the end. It rides the jobs path as kind "agent": when it ends, Agent._job_done hands the brain a [jobs]
 note with the result, and the job tool can stop it. At most `max` are running or waiting; one more is refused. Its
 time limit counts working time only (llm.Client.working_secs), not time parked in line. One Telegram ping per fleet.
-Jack can start a named one himself: Agents.launch(). The UI hookup lives outside this file (see launch, say, wake_quiet).
+the user can start a named one themselves: Agents.launch(). The UI hookup lives outside this file (see launch, say, wake_quiet).
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from .agent import Agent
     from .jobs import Job
 
-# A subagent cannot start another (no nesting) and cannot reach Jack (ask, artifact) or drive the app. Everything else is on.
+# A subagent cannot start another (no nesting) and cannot reach the user (ask, artifact) or drive the app. Everything else is on.
 OFF = frozenset({"agent", "ask", "artifact"})
 WEB_CAP = 6000       # characters of a web page a subagent reads at once: reading is most of a research agent's time
 # Goes on the end of the normal system prompt. The task itself is the first user message.
@@ -106,13 +106,14 @@ class Sub:
     git_copy: bool = True
     cwd: Path | None = None    # where it works: its worktree, or the parent's folder
     sid: str = ""              # what the seat's pool knows it by: agent-<N>-<parent session id>
-    named: bool = False        # Jack started it himself (Agents.launch)
+    named: bool = False        # the user started it themselves (Agents.launch)
     read_only: bool = False    # no write or edit: its answer is its report
     priority: str = "normal"   # high / normal / low: its place in the pool's line (X-Autogod-Priority)
     touched: list[str] = field(default_factory=list)   # files it wrote or edited (write and edit calls), in order
     work_s: int = 0            # working seconds so far (the seat's own count, else the summed request time)
     child: Agent | None = None
     closed: bool = False       # its end has been counted toward the fleet (once)
+    live: Any = None           # the open lock on <worktree>.live while it runs (_hold): other windows leave it alone
     tokens: int = 0            # prompt plus reply tokens over every request so far, from the engine's usage (Stats)
     warned: bool = False
     wrapping: bool = False
@@ -222,6 +223,8 @@ def what(name: str, args: str) -> str:
         out = f"{name} {a['path']}"
     elif a.get("pattern"):
         out = f"{name} {a['pattern']}"
+    elif a.get("url") or a.get("query"):           # web_fetch / web_search: a gripe's evidence said only "web_fetch"
+        out = f"{name} {a.get('url') or a.get('query')}"
     else:
         out = name
     return out if len(out) <= 48 else out[:47] + "…"
@@ -310,6 +313,7 @@ class Agents:
         self._open = 0                 # runs between start() and their end: the fleet is done when this reaches 0
         self.batch: list[Sub] = []     # the agents of the current fleet, for its one Telegram ping
         self._noted = 0                # agent results queued as [jobs] notes that no turn has taken yet
+        self._last_n = 0               # the highest agent number handed out here (see _number)
 
     @property
     def cfg(self) -> config.Subagents:
@@ -390,6 +394,7 @@ class Agents:
             if s.state in LIVE:
                 s.state, s.ended = "stopped", now
             s.closed = True                # its end is not counted toward the next chat's fleet
+            _let_go(s)                     # a waiting one never ran, so nothing else would let its worktree go
         self.subs.clear()
         self.batch, self._open, self._noted = [], 0, 0
         self.changed()
@@ -413,8 +418,10 @@ class Agents:
 
     # -- starting --------------------------------------------------------------------------------
     async def _number(self, repo: Path | None) -> int:
-        """The next free N: past every agent/N branch and worktree folder, so a new run never reuses a number."""
-        taken = set(self.subs)
+        """The next free N: past every agent/N branch and worktree folder, and past every number this chat has handed
+        out, so a new run never reuses one. After /agents clean the list is empty again; without the last part agent 1
+        came back, and with it the first agent 1's pool session: its working time and its place in line."""
+        taken = set(self.subs) | {self._last_n}
         if repo is not None:
             _, refs = await git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/agent/")
             taken |= {int(r.rsplit("/", 1)[1]) for r in refs.splitlines() if r.rsplit("/", 1)[-1].isdigit()}
@@ -422,16 +429,17 @@ class Agents:
             if wt.is_dir():
                 pre = f"{repo.name}-agent-"
                 taken |= {int(p.name[len(pre):]) for p in wt.iterdir() if p.name.startswith(pre) and p.name[len(pre):].isdigit()}
-        return max(taken, default=0) + 1
+        self._last_n = max(taken, default=0) + 1
+        return self._last_n
 
     async def launch(self, name: str, task: str, git_copy: bool = False) -> Result:
-        """Jack starts an agent himself (a slash command): the same path as the agent tool, titled with his name for it.
+        """the user starts an agent themselves (a slash command): the same path as the agent tool, titled with their name for it.
         Its result still comes back to the brain as a [jobs] note."""
         return await self.start(task, " ".join(str(name or "").split())[:60] or "agent", git_copy, named=True)
 
     async def say(self, n: int, text: str) -> str:
-        """Jack types to a running agent (from its chat view): it reaches the model between its tool rounds.
-        Returns a line to show him when it cannot be delivered."""
+        """the user types to a running agent (from its chat view): it reaches the model between its tool rounds.
+        Returns a line to show them when it cannot be delivered."""
         s = self.subs.get(n)
         if s is None or s.child is None or s.state != "running":
             return f"agent {n} is not running, so it cannot hear you."
@@ -516,7 +524,11 @@ class Agents:
                       sid=f"agent-{n}-{self.parent.session.path.stem}", read_only=read_only,
                       home=config.HOME / "jobs" / self.parent.session.path.stem,   # = Agent.jobs_dir()
                       priority=priority if priority in ("high", "low") else "normal")
-            _report(None, sub)             # a new run must not pick up an older report with the same number
+            # a new run must not pick up an older report with the same number. Removed, not emptied: an empty file
+            # made its first write of the report fail ("you have not read report.md yet"), gripe audit
+            sub.report.unlink(missing_ok=True)
+            if tree is not None:
+                sub.live = _hold(tree)
             self.subs[n] = sub
             self.batch.append(sub)
             self._open += 1
@@ -524,11 +536,13 @@ class Agents:
             job.notify = not read_only     # in the background: its end is a [jobs] note
             job.why = f"agent {n}: {title}"
             sub.job = job
+            where = (f"the pool ({sid}: the pool picks the card when it starts; its result names it)"
+                     if sid == config.FREE else sid)
             if git_copy:
-                text = (f"agent {n} started (job {job.id}) on {sid}, branch {branch}. It works in its own copy at {tree}. "
+                text = (f"agent {n} started (job {job.id}) on {where}, branch {branch}. It works in its own copy at {tree}. "
                         f"Its result comes back as a [jobs] note; read it, then merge with: git merge {branch}")
             else:
-                text = (f"agent {n} started (job {job.id}) on {sid}. It works in this folder ({cwd}), no copy. Its result "
+                text = (f"agent {n} started (job {job.id}) on {where}. It works in this folder ({cwd}), no copy. Its result "
                         "comes back as a [jobs] note that lists the files it wrote or edited.")
             text = seat_note + text
             text += f" ({busy + 1} of {self.cfg.max} agents now running or waiting.)"
@@ -578,6 +592,7 @@ class Agents:
         # git -C or output path pointing out, no git stash. Refused outright, since nobody can say yes.
         child.tools.fence = lambda cmd: danger.fence(cmd, sub.cwd or self.parent.cwd, (sub.dir,))
         child.tools.mcp = None
+        child.tools.boss = self.parent.tools     # what they typed to the main chat is what its commands are judged by
         child.wake_ok = set(self.parent.wake_ok)
         child.jobs.log_dir = sub.dir   # its job numbers start at 1 too
         # its conversation is kept for debugging, in a folder of its own so /resume never lists or opens it
@@ -635,6 +650,7 @@ class Agents:
             self._end(sub)
 
     def _end(self, sub: Sub) -> None:
+        _let_go(sub)
         if not sub.closed:
             sub.closed = True
             self._open -= 1
@@ -642,7 +658,7 @@ class Agents:
                 self._fleet_done()
 
     def _fleet_done(self) -> None:
-        """One ping for the whole batch ("fleet done: 5 agents, 4 done, 1 failed"), none when he stopped them all."""
+        """One ping for the whole batch ("fleet done: 5 agents, 4 done, 1 failed"), none when they stopped them all."""
         batch, self.batch, self._open = self.batch, [], 0
         if not batch or all(s.state == "stopped" for s in batch):
             return
@@ -713,6 +729,8 @@ class Agents:
         how = {"done": checked, "unfinished": f"unfinished, {checked}, it {sub.why}",
                "failed": f"failed, {checked}: {sub.why}", "stopped": f"stopped, {checked}"}[sub.state]
         top = f"agent {sub.n} ({sub.title}) {how}. {sub.work_s} s of working time, {tok(sub.tokens)}, {sub.rounds} rounds."
+        card = self.parent.client.card_of(sub.sid)      # the card that answered its last request (X-Autogod-Card)
+        top += f" It ran on seat {sub.seat}" + (f", card {card}." if card else ".")
         if sub.tree is None:
             if sub.files:
                 top += (f" It wrote or edited {sub.files} file{'' if sub.files == 1 else 's'} in {sub.cwd}: "
@@ -752,6 +770,7 @@ class Agents:
         """Remove the worktree; the branch goes only once it is merged (git branch -d refuses otherwise)."""
         if sub.tree is None:
             return ""                     # worked in the parent's folder: nothing to remove
+        _let_go(sub)                      # ours to remove: our own hold on it goes first (Windows can't delete an open file)
         if sub.tree.exists():
             # stopped mid-work: keep what it did on the branch before the folder goes
             ok, out = await _save(sub.tree, f"agent {sub.n}: {sub.title} (saved at clean)")
@@ -760,6 +779,10 @@ class Agents:
             elif not ok:
                 return f"agent {sub.n}: could not save its changes, so its worktree was kept: {out[-200:]}"
             await git(sub.repo, "worktree", "remove", "--force", str(sub.tree))
+            try:
+                _live_file(sub.tree).unlink(missing_ok=True)  # a marker a crashed run left behind
+            except OSError:
+                pass
         await git(sub.repo, "worktree", "prune")
         if merged and (await git(sub.repo, "branch", "-d", sub.branch))[0] == 0:
             return f"agent {sub.n}: merged, worktree and branch removed"
@@ -769,6 +792,10 @@ class Agents:
         """After a main-tree command: subagents whose branch is now merged lose their worktree and branch."""
         gone = []
         for s in list(self.subs.values()):
+            # "done" is set before the finishing commit: until the job itself ends, the branch still equals its base
+            # and would read as merged
+            if s.job is not None and s.job.status == "running":
+                continue
             if s.state in ENDED and s.git_copy and await self._merged(s):
                 await self._drop(s, True)
                 s.state = "merged"
@@ -781,7 +808,7 @@ class Agents:
         """/agents clean: every subagent that is not running loses its worktree; merged branches go too."""
         out = []
         for s in sorted(self.subs.values(), key=lambda s: s.n):
-            if s.state in LIVE or s.state == "merged":
+            if s.state in LIVE or s.state == "merged" or (s.job is not None and s.job.status == "running"):
                 continue
             if msg := await self._drop(s, await self._merged(s)):
                 out.append(msg)
@@ -800,6 +827,9 @@ class Agents:
                         and os.path.realpath(path).startswith(wt + os.sep):
                     b = row[len("branch refs/heads/"):]
                     num = b.rsplit("/", 1)[1]
+                    if _in_use(Path(path)):       # another AUTOGOD window's agent is working in it right now
+                        out.append(f"agent {num}: running in another AUTOGOD window, left alone")
+                        continue
                     old = Sub(int(num) if num.isdigit() else 0, "earlier run", "", Path(top.strip()), Path(path), b, "", "")
                     out.append(await self._drop(old, await self._merged(old)))
         self.changed()
@@ -829,7 +859,9 @@ def _report(child: Agent | None, sub: Sub) -> str:
         if m.get("role") == "assistant" and not m.get("tool_calls") and text.strip() and text.strip() != "[interrupted]":
             final = text
             break
-    kept = sub.report.read_text(encoding="utf-8") if child is not None and sub.report.is_file() else ""
+    # errors="replace": a report written through the shell on Windows can be UTF-16 or cp1252, and one bad byte here
+    # raised out of the handback (the agent's whole result lost) or replaced the stop it was called from
+    kept = sub.report.read_text(encoding="utf-8", errors="replace") if child is not None and sub.report.is_file() else ""
     if not final:
         final = kept
     whole = final
@@ -890,10 +922,77 @@ def _progress(child: Agent | None, sub: Sub) -> str:
         return ""
 
 
+def _live_file(tree: Path) -> Path:
+    return tree.parent / (tree.name + ".live")
+
+
+def _try_lock(f) -> bool:
+    """An exclusive lock on an open file, without waiting. It lasts while the handle is open, so it ends with the
+    process, crash or not: no stale lock, no process id to look up."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(1 << 40)                       # one byte far past the end, as sessions._lock does
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except (OSError, ImportError):
+        return False
+
+
+def _hold(tree: Path):
+    """Mark a worktree as in use by this running AUTOGOD: the open, locked <worktree>.live file (None when it can't
+    be had; the agent runs all the same). /agents clean in one window used to treat a running agent of another
+    window as left over from an earlier run and removed the folder it was working in."""
+    try:
+        f = open(_live_file(tree), "a+b")
+    except OSError:
+        return None
+    if _try_lock(f):
+        return f
+    f.close()
+    return None
+
+
+def _let_go(sub: Sub) -> None:
+    """Its run is over: the worktree is no longer in use."""
+    f, sub.live = sub.live, None
+    if f is None:
+        return
+    try:
+        f.close()
+        if sub.tree is not None:
+            _live_file(sub.tree).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _in_use(tree: Path) -> bool:
+    """Whether a running AUTOGOD (another window) holds this worktree."""
+    p = _live_file(tree)
+    if not p.exists():
+        return False
+    try:
+        f = open(p, "a+b")
+    except OSError:
+        return True                               # it can't even be opened: someone has it
+    try:
+        return not _try_lock(f)                   # ours for a moment = nobody had it; closing lets it go again
+    finally:
+        f.close()
+
+
 async def _save(tree: Path, msg: str) -> tuple[bool, str]:
     """Commit what is in the worktree (minus build junk). (True, "committed"), (True, "") when there was nothing,
     (False, git's words) when the commit failed."""
-    code, out = await git(tree, *ADD)
+    # Tracked files first, wherever they live: ADD leaves out every folder named build, dist, target, venv...,
+    # which is right for new junk and wrong for a tracked source file in src/build/. Its change was never
+    # committed, the result said "no files changed", and removing the worktree then deleted it.
+    code, out = await git(tree, "add", "-u", "--", ".")
+    if code == 0:
+        code, out = await git(tree, *ADD)
     if code != 0:
         return False, out
     if (await git(tree, "diff", "--cached", "--quiet"))[0] == 0:

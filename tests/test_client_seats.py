@@ -66,7 +66,6 @@ async def test_seat_arg_is_honoured(tmp_path):
 
 @pytest.mark.anyio
 async def test_default_is_any_free_card_and_config_seat_wins(tmp_path):
-    # Jack, 2026-11-18: "agents are also any free card. If he spawns 2 agents, anybody should grab that"
     agents, _, g = make_agents(tmp_path, with_free(seats("main", "second", "fast")))
     with g:
         r = await agents.start("t", "t")
@@ -177,3 +176,21 @@ def test_card_up_reads_pool_status():
             await c.close()
     assert asyncio.run(go()) == [True, False, None]
     assert seen[0] == f"{POOL}/pool/status"
+
+
+def test_card_up_falls_back_to_the_card_groups_box():
+    # the saturn seat URL is /card/saturn/ but the pool names the cards saturn-a, saturn-b: a group's name is its box
+    seat = Seat("saturn", "saturn", f"{POOL}/card/saturn/v1")
+
+    def h(req):
+        return httpx.Response(200, json={"cards": [
+            {"name": "saturn-a", "box": "saturn", "up": False}, {"name": "saturn-b", "box": "saturn", "up": True},
+            {"name": "atlas", "box": "atlas", "up": True}]})
+    c = client_for(h)
+
+    async def go():
+        try:
+            return [await c.card_up(seat, n) for n in ("saturn", "atlas", "saturn-a", "ghost")]
+        finally:
+            await c.close()
+    assert asyncio.run(go()) == [True, True, False, None]   # the group answers for any-up; a real card name still wins; unknown is None

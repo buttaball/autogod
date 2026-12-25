@@ -35,6 +35,7 @@ class EngineResult:
     cached_tokens: int = 0    # prompt tokens read from the cache
     output_tokens: int = 0
     cost_usd: float = 0.0     # only when the CLI reports one (claude does, and it is the list price, not what the plan charges)
+    cost_total: bool = False  # cost_usd is the CLI session's running total, not this turn's cost (claude: engines/turn.py)
     requests: int = 0
 
 

@@ -1,12 +1,11 @@
-"""The launch agreement (Jack, 2026-11-15): the first thing on screen, every launch, before the app.
+"""The launch agreement: the first thing on screen, every launch, before the app.
 
   "like how Claude Code says accessing workspace, check the safety check before you open it ... it loads the full thing
   in the background so that you get the illusion that it's super fast ... do you agree not to cause malicious harm."
 
 Plain text and the standard library only, so it is up ~0.1 s after Python starts; `preload` imports the app on a thread
 while it shows. One centred column: the chat's own chrome AUTOGOD wordmark (banner_art.py, the widest set that fits;
-dropped on a window too short for it), the rules under it, the choice under them (Jack, 2026-11-15: the cross went,
-"make the opening screen look better itself"). NO is picked when it opens: down arrow to YES, then enter (not an instant bypass). The first launch,
+dropped on a window too short for it), the rules under it, the choice under them (the cross went). NO is picked when it opens: down arrow to YES, then enter (not an instant bypass). The first launch,
 and any launch after the rules change, asks for a full name first; the name, the time and the rules' hash are kept in
 ~/.autogod/launch_agreement.json. NO, esc or ctrl+c quits. A restart from /update (AUTOGOD_AGREED in its environment)
 does not ask again.

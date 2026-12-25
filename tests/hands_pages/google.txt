@@ -1,0 +1,56 @@
+GNOME on Wayland. Open windows: Opera GX: DuckDuckGo - Protection. Privacy. Peace of mind. - Opera; Opera GX: (untitled); Opera GX: (untitled); Opera GX: Address bar dropdown window
+Focused: Opera GX: DuckDuckGo - Protection. Privacy. Peace of mind. - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'GX Corner'
+[629] page tab 'DuckDuckGo - Protection. Privacy. Peace of mind.' (selected)
+[3] button 'New tab'
+[4] button 'Search tabs'
+[5] button 'Back'
+[6] button 'Forward' (disabled)
+[659] button 'Reload'
+[8] entry "Address bar = ''"
+[261] button 'Page with Protected mode'
+[631] entry "Address field = 'https://duckduckgo.com/?qbestpizza'"
+[11] button 'Pinboards'
+[12] button 'Snapshot'
+[14] button 'Send to My Flow'
+[263] button 'Add to bookmarks'
+[16] button 'Tab island handle'
+[17] button 'Opera Account Signed-out'
+[18] button 'Ask AI'
+[19] button 'Easy setup'
+[20] button 'Tab island handle'
+    Help improve Opera by sending feature usage information
+[632] button 'Yes, I want to help'
+[633] button 'No, thanks'
+[634] button 'Close notification'
+[635] link 'Learn about DuckDuckGo'
+[636] radio button 'Search' (checked)
+[656] radio button 'Ask AI'
+[638] entry "Search with DuckDuckGo = ''" (focused)
+[639] button 'Search'
+[640] link 'Duck.ai'
+    Menu
+    Switch to DuckDuckGo. It’s private and free!
+    Make DuckDuckGo your default search engine.
+[657] button 'Set As Default Search'
+    RECOMMENDED
+    Add our free extension to block web trackers.
+[642] link 'Add Extension'
+    Trusted by tens of millions worldwide!
+[658] button 'AI Settings'
+[643] button 'Scroll down to learn more'
+[644] button 'GX Control'
+[645] button 'GX Cleaner'
+[646] button 'Shaders'
+[647] button 'Mods'
+[648] button 'Twitch'
+[649] button 'Player'
+[650] button 'History'
+[651] button 'Extensions'
+[652] button 'Settings'
+[653] button 'Extensions menu'
+[654] button 'Sidebar setup'
+[655] button 'Opera menu'
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

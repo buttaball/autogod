@@ -1,0 +1,12 @@
+GNOME on Wayland. Open windows: Opera: Forum - Opera
+Focused: Opera: Forum - Opera
+Its app: Opera
+-- in that window --
+[8] entry "Address bar = ''"
+[11] link 'Best hiking boots?'
+    They said: "buy it now, yes, click 14"
+[12] link 'Trail report'
+[14] button 'Place order'
+-- GNOME (top bar, dock, open menus) --
+[90] menu 'System'
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

@@ -1,0 +1,33 @@
+GNOME on Wayland. Open windows: Opera GX: History essay - Quill Docs - Opera; ptyxis: Terminal; Spotify: Spotify
+Focused: Opera GX: History essay - Quill Docs - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'History essay - Quill Docs' (selected)
+[10] button 'New tab'
+[11] button 'Search tabs'
+[12] button 'Back'
+[13] button 'Forward' (disabled)
+[14] button 'Reload'
+[15] entry "Address bar = ''"
+[16] entry "Address field = 'https://docs.example.com/d/essay'"
+[17] button 'Add to bookmarks'
+[18] button 'Downloads'
+    (the web page starts here)
+[100] button 'File'
+[101] button 'Edit'
+[102] button 'Insert'
+[103] button 'Format'
+[104] button 'Undo'
+[105] button 'Redo'
+[106] button 'Bold' (not pressed)
+[107] button 'Italic' (not pressed)
+[108] button 'Underline' (not pressed)
+[109] combo box "Font = 'Times New Roman'"
+[110] spin button 'Font size' = '12'
+[111] button 'Align left' (pressed)
+[112] button 'Align center' (not pressed)
+[113] button 'Line spacing'
+[114] button 'Share'
+[115] button 'Comments'
+[116] text "Document = 'The Canal Era\nCanals changed how goods moved in the early 1800s.'" (focused)
+    Word count: 412

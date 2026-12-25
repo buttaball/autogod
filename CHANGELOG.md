@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.1.0 (2026-12-25)
+
+The big one: you can talk to it, and it can work your screen.
+
+**Voice**
+- `/voice` is a real conversation. Cut in while it talks, or talk while it works. It hears you over its own voice.
+- It speaks when there is something worth hearing: an answer, a problem, a question, a result.
+- Live captions, on its own screen and over the whole desktop.
+- `autogod setup voice` installs the speech engines on your machine.
+
+**Screen control (Linux, GNOME on Wayland)**
+- Say what you want done and it opens apps, presses buttons, types, scrolls and picks dates, in your own apps and browser.
+  It works from the names of what is on screen, not from screenshots.
+- An optional browser add-on makes web pages faster to read and press (`autogod setup browser`).
+- Run your other Claude Code, Codex and AUTOGOD sessions by voice.
+- `autogod setup` shows what this machine still needs.
+
+**Long jobs**
+- Auto mode: when a rule stops a command, the agent carries on without that step instead of waiting for you. You are asked
+  at the third in a row.
+- A question nobody answers no longer stops a run.
+- Questions sit in the chat as text. No pop-ups.
+- Browser and screen tools load only when a job needs them, so everyday chats start with a shorter prompt.
+- `/update` updates and reopens the same chat.
+
+**Fixes**
+- Far less redrawing in the terminal, and no more short freezes.
+- Many fixes to the approval rules, the privacy limits on addresses, web fetching, config handling and subagents.
+
+**Changed**
+- Python 3.11 or newer is needed now (3.10 is past its end of life).
+
 ## 1.0.2 (2026-12-09)
 
 - Pasting one line into the prompt no longer sends it twice (every Linux and macOS terminal paste hit this).

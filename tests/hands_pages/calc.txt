@@ -1,0 +1,23 @@
+GNOME on Wayland. Open windows: org.gnome.Calculator: Calculator; ptyxis: Terminal
+Focused: org.gnome.Calculator: Calculator
+Its app: Calculator
+-- in that window --
+[100] button '7'
+[101] button '8'
+[102] button '9'
+[103] button '÷'
+[104] button '4'
+[105] button '5'
+[106] button '6'
+[107] button '×'
+[108] button '1'
+[109] button '2'
+[110] button '3'
+[111] button '−'
+[112] button '0'
+[113] button '.'
+[114] button '='
+[115] button '+'
+[116] button 'C'
+[117] button 'Undo'
+[118] text "= '48'" (focused)

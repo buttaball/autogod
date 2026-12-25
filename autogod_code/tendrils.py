@@ -387,7 +387,7 @@ def _publish(app, lay: Layer | None, cached: bool) -> None:
                 welcome.fit()
         except Exception:
             pass
-    if not app.is_running:      # he quit while the build ran: nothing to draw on, and call_from_thread on a closed
+    if not app.is_running:      # they quit while the build ran: nothing to draw on, and call_from_thread on a closed
         _BUILDING.clear()       # loop leaves a coroutine nobody awaits (a warning at exit)
         return
     try:

@@ -1,4 +1,4 @@
-"""Calls that used to run on the UI thread (2026-11-21): the guide sync behind MEMORY, a finished agent's chat."""
+"""Calls that used to run on the UI thread: the guide sync behind MEMORY, a finished agent's chat."""
 import asyncio
 import time
 from pathlib import Path

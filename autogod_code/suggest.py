@@ -1,7 +1,5 @@
-"""Features you are not using yet, and the one thing that sets each up (Jack, 2026-11-18: "AutoGOD should recommend
-features that you're not using, you know what I mean? Like if nothing's plugged into your calendar he should
-recommend doing that"). Shown in two places, his pick: HOME's TRY THIS tile, and a short list in the system prompt so
-the model brings one up in chat only when the conversation makes it clearly useful.
+"""Features you are not using yet, and the one thing that sets each up. Shown on HOME's TRY THIS tile. They were in the system
+prompt too until ("Make all that on demand").
 
 Every check only reads local files and settings; none asks a server. A suggestion the user dismisses stays gone
 (~/.autogod/suggest.json).
@@ -48,10 +46,13 @@ def obsidian_installed() -> bool:
 
 def vault_known(vault: Path) -> bool:
     """Obsidian has this folder in its vault list."""
+    p = obsidian_config()
     try:
-        d = json.loads(obsidian_config().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return False
+    except (OSError, ValueError) as e:
+        raise ValueError(f"can't read Obsidian's vault list {p}: {e}") from None
     want = os.path.normcase(os.path.abspath(vault))
     return any(os.path.normcase(os.path.abspath(str(v.get("path") or ""))) == want
                for v in (d.get("vaults") or {}).values() if isinstance(v, dict))
@@ -62,11 +63,15 @@ def _dismissed_path() -> Path:
 
 
 def dismissed() -> set[str]:
+    """The tips the user hid; none before the first. A file that can't be read is named, never written over."""
+    p = _dismissed_path()
     try:
-        d = json.loads(_dismissed_path().read_text(encoding="utf-8"))
+        d = json.loads(p.read_text(encoding="utf-8"))
         return {str(k) for k in d.get("dismissed") or []}
-    except (OSError, ValueError, AttributeError, TypeError):     # TypeError: "dismissed" is there but not a list
+    except FileNotFoundError:
         return set()
+    except (OSError, ValueError, AttributeError, TypeError) as e:  # TypeError: "dismissed" is there but not a list
+        raise ValueError(f"can't read the hidden tips in {p} ({type(e).__name__}: {e}): fix or delete it") from None
 
 
 def dismiss(key: str) -> None:
@@ -120,17 +125,3 @@ def tips(cfg) -> list[Tip]:
                        "learning is off"))
     gone = dismissed()
     return [t for t in out if t.key not in gone]
-
-
-def prompt_block(cfg) -> str:
-    """The system prompt's few lines: what isn't set up, and when (only then) to mention it."""
-    try:
-        got = tips(cfg)
-    except Exception:                             # a hint is never worth breaking the prompt for
-        return ""
-    if not got:
-        return ""
-    lines = "\n".join(f"- {t.why}: {t.text} (Control Center HOME > TRY THIS)" for t in got[:4])
-    return ("\n\nFeatures this user has not set up yet:\n" + lines + "\nMention one only when the conversation makes "
-            "it clearly useful (they talk about a deadline and no calendar is connected), in one sentence at the end, "
-            "at most once per chat. Never list them unasked.")

@@ -1,0 +1,27 @@
+GNOME on Wayland. Open windows: gnome-control-center: Settings; ptyxis: Terminal
+Focused: gnome-control-center: Settings
+Its app: Settings
+-- in that window --
+[100] list item 'Wi-Fi'
+[101] list item 'Network'
+[102] list item 'Bluetooth'
+[103] list item 'Displays'
+[104] list item 'Sound'
+[105] list item 'Power'
+[106] list item 'Appearance' (selected)
+[107] list item 'Notifications'
+[108] list item 'Mouse & Touchpad'
+[109] list item 'Keyboard'
+[110] list item 'Privacy & Security'
+[111] list item 'About'
+[112] entry "Search settings = ''"
+[113] heading 'Appearance'
+[114] radio button 'Default' (checked)
+[115] radio button 'Dark'
+[116] button 'Blue'
+[117] button 'Green'
+[118] button 'Purple'
+[119] button 'Change background'
+[120] switch 'Night Light'
+[121] switch 'Bluetooth' (checked)
+[122] switch 'Do Not Disturb'

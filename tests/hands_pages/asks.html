@@ -1,0 +1,6 @@
+<!doctype html><title>Asks where you are</title>
+<h1>Asks where you are</h1>
+<p>Google does this over its results: the browser's own question takes the keyboard.</p>
+<a href="read.html">First story</a> <button onclick="document.title='Pressed the green button'">Green button</button>
+<div style="height:3000px"></div><p>The end</p>
+<script>navigator.geolocation.getCurrentPosition(()=>{document.title='It was told where he is'},()=>{})</script>

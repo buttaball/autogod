@@ -38,7 +38,7 @@ THEMES = {t.name: t for t in (
     Theme("pink", "pink chrome, no smoke", 350, 1.5, "none"),
 )}
 DEFAULT = "ice"
-ALIASES = {"maximus": "ice", "nitro": "ember"}   # the names these two had before 1.0; old configs still say them
+ALIASES = {"gamebox": "ice", "comet": "ember"}   # the names these two had before 1.0; old configs still say them
 BASE_HUE = 234.0     # the hue of the original accent (#b9d9ec); every hue moves by the same step from here
 
 
@@ -95,12 +95,6 @@ def _from_lab(L: float, a: float, b: float):
     return (4.0767416621 * long - 3.3077115913 * m + 0.2309699292 * s,
             -1.2684380046 * long + 2.6097574011 * m - 0.3413193965 * s,
             -0.0041960863 * long - 0.7034186147 * m + 1.7076956184 * s)
-
-
-def hue_of(rgb) -> float:
-    import math
-    _, a, b = _to_lab(rgb)
-    return math.degrees(math.atan2(b, a)) % 360
 
 
 INK_L = 0.931        # OKLab lightness of the app's text colour #e8e8e8: a mono theme puts it on its colour

@@ -1,4 +1,4 @@
-"""The ask card (spec: vault Infrastructure/AUTOGOD Ask Card - Spec 2026-11-03.md): the model's `ask` tool shows a
+"""The ask card (spec: vault Infrastructure/AUTOGOD Ask Card - Spec .md): the model's `ask` tool shows a
 question in the chat bar's place. Sharp thin frame, tag on the frame, n/N when stepping through several questions,
 2-4 options (label + one-line why), the recommended one first, "other..." always last.
 Keys: up/down move, enter pick, 1-4 jump, esc skip, space toggles on a multi-select. The mouse: hover moves the
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import textwrap
+import time
 
 from rich.text import Text
 from textual import events
@@ -42,6 +43,7 @@ class AskCard(Widget, can_focus=True):
         self.answers: list[dict] = []
         self.hit: list[int | None] = []      # drawn line -> the option it belongs to (label or its why line)
         self.done: asyncio.Future = asyncio.get_running_loop().create_future()
+        self.touched = time.monotonic()      # their last key, click or mouse move on it
 
     # -- state ---------------------------------------------------------------------------------
     @property
@@ -84,8 +86,18 @@ class AskCard(Widget, can_focus=True):
         else:
             self.pick(self.sel)
 
+    def on_resize(self) -> None:
+        from .okay import keep_newest
+        keep_newest(self.app)
+
     # -- keys ----------------------------------------------------------------------------------
+    def give_up(self) -> None:
+        """Nobody touched it: every question left is skipped, so a long run goes on without them."""
+        if not self.done.done():
+            self.done.set_result(self.answers + [{"skipped": True, "away": True} for _ in self.qs[len(self.answers):]])
+
     def on_key(self, event: events.Key) -> None:
+        self.touched = time.monotonic()
         k = event.key
         if k == "ctrl+c" or self.qi >= len(self.qs):
             return                                       # the app's interrupt handles it (cancel())
@@ -129,6 +141,7 @@ class AskCard(Widget, can_focus=True):
         return self.hit[y] if 0 <= y < len(self.hit) else None
 
     def on_mouse_move(self, event: events.MouseMove) -> None:
+        self.touched = time.monotonic()
         i = self._row_at(event.y)
         if i is not None and i != self.sel and not self.other and self.qi < len(self.qs):
             self.sel = i
@@ -146,6 +159,7 @@ class AskCard(Widget, can_focus=True):
             self.pick(i)
 
     def on_paste(self, event) -> None:
+        self.touched = time.monotonic()
         if self.other:
             self.text += " ".join(event.text.split())
             self.refresh()
@@ -153,6 +167,7 @@ class AskCard(Widget, can_focus=True):
 
     def type_text(self, text: str) -> None:
         """Words from voice land here while the type box is open."""
+        self.touched = time.monotonic()
         if self.other and text:
             self.text = text
             self.refresh()

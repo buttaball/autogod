@@ -1,5 +1,4 @@
-"""Token usage: one line per model reply in ~/.autogod/usage.jsonl, for HOME's TOKENS and TOP MODELS (Jack, 2026-11-18:
-"putting some graphs on the home screen, like your token usage"). AUTOGOD kept no token counts before this; the
+"""Token usage: one line per model reply in ~/.autogod/usage.jsonl, for HOME's TOKENS and TOP MODELS. AUTOGOD kept no token counts before this; the
 graphs fill from the day it started writing.
 
 A line: {"t": unix time, "seat": "MAIN", "model": what the seat says it serves, "read": prompt tokens read new,

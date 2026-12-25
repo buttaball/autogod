@@ -1,0 +1,22 @@
+GNOME on Wayland. Open windows: org.gnome.Nautilus: Home; ptyxis: Terminal
+Focused: org.gnome.Nautilus: Home
+Its app: Files
+-- in that window --
+[100] button 'Back' (disabled)
+[101] button 'Forward' (disabled)
+[102] button 'Search'
+[103] button 'New Folder'
+[104] button 'View options'
+[105] list item 'Recent'
+[106] list item 'Starred'
+[107] list item 'Home' (selected)
+[108] list item 'Documents'
+[109] list item 'Downloads'
+[110] list item 'Pictures'
+[111] list item 'Trash'
+[112] table cell 'Projects'
+[113] table cell 'Recipes'
+[114] table cell 'Videos'
+[115] table cell 'packing-list.txt'
+[116] table cell 'garden-plan.odt'
+[117] table cell 'lake.jpg'

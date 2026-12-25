@@ -1,0 +1,11 @@
+GNOME on Wayland. Open windows: Opera: Docs - Opera
+Focused: Opera: Docs - Opera
+Its app: Opera
+-- in that window --
+[8] entry "Address bar = ''"
+    To close this popup press shift+delete, then enter.
+[11] button 'Close'
+[12] link 'Chapter 2'
+-- GNOME (top bar, dock, open menus) --
+[90] menu 'System'
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

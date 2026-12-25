@@ -1,4 +1,4 @@
-"""A terminal paste goes in once (2026-12-09 first-run test: every one-line paste was typed twice, because
+"""A terminal paste goes in once (first-run test: every one-line paste was typed twice, because
 PromptInput._on_paste called super() and Textual calls TextArea._on_paste down the MRO as well)."""
 import asyncio
 

@@ -13,6 +13,7 @@ USAGE = """AUTOGOD: a coding terminal for the models you run yourself
   autogod              open the chat in the current folder
   autogod --plain      same loop, no full-screen UI
   autogod --incognito  chat that is never saved or remembered
+  autogod setup        what voice and screen control still need here, and how to get it
   autogod --version
 """
 # The server-side half (the web brain, the app window, phone mode, automations, the family pool) ships only in the
@@ -44,6 +45,9 @@ def main(argv: list[str] | None = None) -> int:
         from . import __version__
         print(__version__)
         return 0
+    if a and a[0] == "setup":
+        from . import setup_cmd
+        return setup_cmd.main(a[1:])
     if a and a[0] == "join":
         from . import family
         name = a[a.index("--name") + 1] if "--name" in a and len(a) > a.index("--name") + 1 else ""
@@ -77,7 +81,12 @@ def main(argv: list[str] | None = None) -> int:
         return run(a)
     if "--shot" not in a and "--startup-bench" not in a:
         from . import config, family
-        stop = family.startup(config.load())
+        try:
+            cfg = config.load()
+        except config.ConfigError as e:     # their own edit of config.yaml: say which line or key, not a traceback
+            print(f"AUTOGOD can't start: {e}")
+            return 2
+        stop = family.startup(cfg)
         if stop is not None:
             return stop
     if "--plain" in a:

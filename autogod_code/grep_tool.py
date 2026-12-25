@@ -223,9 +223,16 @@ def grep_result(hits: list, limit: int, skipped_secret: int, timed_out: bool, co
     if len(body) > cap:      # the size budget every other tool has (200 matches x 41 context lines had none)
         cut = body.rfind("\n", 0, cap)
         cut = cut if cut > 0 else cap
+        per: dict[str, int] = {}     # matches a file, so the model can narrow to the file it wants
+        for h in hits:
+            m = re.match(r"(.+?):(\d+): ", h)
+            if m:
+                per[m.group(1)] = per.get(m.group(1), 0) + 1
+        top = sorted(per.items(), key=lambda kv: -kv[1])[:15]
+        files = ", ".join(f"{f} {n}" for f, n in top) + (f", +{len(per) - len(top)} more files" if len(per) > len(top) else "")
         body = (body[:cut] + f"\n[cut at {cap:,} characters: {body.count(chr(10), 0, cut) + 1} of "
                 f"{len(hits)} lines shown. Narrow the search: a smaller path, a glob, less context, or names: true "
-                "to list only the files]")
+                "to list only the files]" + (f"\n[matches by file: {files}]" if files else ""))
     if count >= limit:
         body += f"\n[stopped at {limit} matches; narrow the search]"
     elif timed_out:

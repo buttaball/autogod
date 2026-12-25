@@ -1,5 +1,5 @@
 """Talking to the AUTOGOD core on the server for the data every machine shares: learned guides and gripes
-(Jack, 2026-11-15: "everything should be shared across machines"). The core owns them; every machine reads and
+The core owns them; every machine reads and
 writes through it and keeps a local copy for when the core is down (guides.py and gripes.py do the copying).
 
 This file is only the wire: the core's URL and token (config core.url, core.token_file, the same ones the pings use),

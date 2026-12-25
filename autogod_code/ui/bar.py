@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import re
 
 from rich.text import Text
 from textual.widgets import Static
@@ -19,11 +18,12 @@ from .screens import BRAND, CLOUD
 from .welcome import Welcome
 from .widgets import ACCENT, BOX_EDGE, DIM, INK, MUTED, SEAT_INK, _clip
 BRIEF_STEPS = 6      # plan lines the strip over the chat bar shows (the rest becomes "+N more")
+VER_GONE = (-1, -1)  # _ver_at while the version label is off the screen (_place_version)
 
 
 
 class BarMixin:
-    """Methods CodeApp inherits (a pure move out of app.py, 2026-11-18). They share the app's state through self."""
+    """Methods CodeApp inherits (a pure move out of app.py). They share the app's state through self."""
     def set_phase(self, p: str):
         """The live state machine behind NOW: idle / waiting for 1st token / thinking / writing /
         running <tool> / approval needed (plus self-review, compacting). Redraws only on a change."""
@@ -32,27 +32,40 @@ class BarMixin:
             self.input_label()
 
     def jobs_changed(self) -> None:
-        try:
-            self.draw_bar()
-        except Exception:
-            pass
+        """Hook: a job started or ended. A failed redraw is reported by Jobs._changed (problems.warn)."""
+        self.draw_bar()
 
-    def _place_version(self) -> None:
-        """The version tucks under the D of AUTOGOD, on the clear row right below the logo, in a colour barely off
-        the background (Jack, 2026-11-15: "extremely hard to notice"). A folded or hidden banner, or a window with
-        no spare row under it, puts it back in the screen's bottom-right corner."""
+    def _version_spot(self) -> tuple[int, int] | None:
+        """Where the version label goes, or None for nowhere. It never sits on top of something drawn:
+        - while the logo is up: under the D of AUTOGOD, on the clear row right below it;
+        - else at the right end of the git line under the chat bar, the one bottom row with that corner empty;
+        - else nowhere. With no git line the window's last row is the bar's own bottom edge, and under a question
+          card it is the card's: the label was drawn over that corner (v1.181.0 is 8 cells, the bar's margin 6).
+        A logo on its way out (the first message went) gives the label up at once: it used to hang in mid-screen
+        where the letters had been until the rows closed, longest with an approval card up."""
         v = len(f"v{__version__}")
-        x, y = max(0, self.size.width - v), self.size.height - 1
         found = self.query("#banner")
-        if found:
+        if found and self._logo_up:
             b = found.first(Banner)
             end = b.word_right() if b.display else None
             if end is not None and b.region.bottom < self.size.height - 1:
-                x, y = max(0, min(end, self.size.width) - v), b.region.bottom
-        if (x, y) == self._ver_at:        # only on a real move: setting the offset again repaints, and the smoke
+                return max(0, min(end, self.size.width) - v), b.region.bottom
+        if self._ask is not None or self._okay is not None or not self.git_info:
+            return None
+        x = self.size.width - v
+        said = self.query_one("#inrow").region.x + 2 + Text(f"git: {self.git_info}").cell_len   # where draw_perm's text ends
+        return (x, self.size.height - 1) if said + 2 <= x else None
+
+    def _place_version(self) -> None:
+        """Put the version label on its spot (_version_spot), in a colour barely off the background, or take it off the screen when there is no clear spot."""
+        at = self._version_spot() or VER_GONE
+        if at == self._ver_at:            # only on a real move: setting the offset again repaints, and the smoke
             return                        # must stay still while it is held (tests/test_chat_scroll_smoke.py)
-        self._ver_at = (x, y)
-        self.query_one("#ver").styles.offset = (x, y)
+        self._ver_at = at
+        ver = self.query_one("#ver")
+        if at != VER_GONE:
+            ver.styles.offset = at
+        ver.display = at != VER_GONE
 
     # -- layout: a pure function of the window width ------------------------------------------------
     def apply_layout(self) -> None:
@@ -69,12 +82,21 @@ class BarMixin:
     def sync_newchat(self) -> None:
         """The welcome (greeting + loose ends), the tendril smoke and the banner show while the conversation has no
         messages. tendrils.py builds its canvas in a thread and fades it in or out; the banner fades out on its own
-        (banner.py set_fresh, v1.118.0)."""
+        (banner.py set_fresh, v1.118.0). The banner stays past the first message until the chat, which fills from the
+        bottom, grows up to it;
+        transcript._grew sets _crowded, and it holds for the rest of the chat so the logo never flickers back."""
         fresh = not self.agent.session.messages and not self._sent
-        tendrils.sync(self, fresh)
-        self.query_one(Welcome).set_shown(fresh)     # gone with the first message
+        if fresh:
+            self._crowded = False
+        voicing = bool(getattr(getattr(self, "eye", None), "hands_free", False))   # /voice keeps the logo over the orb
+        tendrils.sync(self, fresh and not voicing)
+        self.query_one(Welcome).set_shown(fresh and not voicing)     # gone with the first message
+        pinned = bool(getattr(self.cfg, "banner_pin", False)) or voicing   # a shared screen keeps the logo up (config banner_pin)
+        self._logo_up = fresh or pinned or not self._crowded
         for b in self.query("#banner"):
-            b.set_fresh(fresh)
+            b.set_fresh(self._logo_up)
+        if not self._logo_up:             # the logo is leaving: the version leaves its row now, not when the fade
+            self._place_version()         # ends (a logo coming back re-fits the layout itself, once it has rows)
 
     def _watch_layout(self, frame):
         if (self.size.width, self.size.height) != self._layout_at:
@@ -197,9 +219,9 @@ class BarMixin:
             word, fill = f"{pct * 100:.0f}%", min(chatbar.CELLS, round(pct * chatbar.CELLS))
             hot = pct >= (self.cfg.context_warn or 0.75)
         alert = st.status if st and st.status in chatbar.ALERT_WORDS else ""
-        # the bar's word is the seat, in that brain's own colour (Jack, 2026-11-15: shift+tab picks the brain,
-        # no efforts any more; 2026-11-16: a colour each, so the switch reads without having to read the word)
-        # a cloud model: its provider's colour and the cloud mark, as in /model (Jack, 2026-11-18: "i dont see any colors")
+        # the bar's word is the seat, in that brain's own colour (shift+tab picks the brain,
+        # no efforts any more; : a colour each, so the switch reads without having to read the word)
+        # a cloud model: its provider's colour and the cloud mark, as in /model
         label, ink = seat.label.upper(), SEAT_INK.get(seat.id, INK)
         if seat.provider != "local":
             label, ink = f"{label} {CLOUD}", BRAND.get(seat.provider, ink)
@@ -279,7 +301,7 @@ class BarMixin:
         self.tg_plan_started([s["text"] for s in steps])
 
     def seed_plan(self, plan: str) -> None:
-        """No todo call yet: start the checklist from the numbered lines of his <plan>."""
+        """No todo call yet: start the checklist from the numbered lines of their <plan>."""
         import re
         lines = [re.sub(r"^\s*(\d+[.)]|[-*])\s*", "", ln).strip() for ln in plan.split("\n") if ln.strip()]
         lines = [ln for ln in lines if ln]
@@ -289,11 +311,9 @@ class BarMixin:
         self.tg_plan_started(lines)
 
     def agents_changed(self) -> None:
-        """Hook: a subagent started, moved on, or ended."""
-        try:
-            self.draw_agents()
-        except Exception:
-            pass
+        """Hook: a subagent started, moved on, or ended. A failed redraw is reported by Agents.changed
+        (problems.warn)."""
+        self.draw_agents()
 
     def _agents_tick(self) -> None:
         if self.agent.agents.subs:       # the clock, and an ended agent's line leaving after its 30 s
@@ -316,8 +336,9 @@ class BarMixin:
         w.update(t)
         # Nothing to say: drop the row instead of keeping an empty one, so the chat bar sits on the window's last
         # line (#inrow is bottom-aligned, so this row was all that held it up). The row comes back on its own when
-        # there is a branch, and the subagent rows push the bar up the same way (Jack, 2026-11-15).
-        w.display = bool(self.git_info)
+        # there is a branch, and the subagent rows push the bar up the same way.
+        w.display = bool(self.git_info) and not getattr(getattr(self, "eye", None), "hands_free", False)   # /voice: just the orb
+        self._place_version()             # the version label lives at the end of this row, and only there
 
     async def refresh_git(self) -> None:
         """The branch and how many files are changed, for the line under the bar; nothing outside a git repo."""

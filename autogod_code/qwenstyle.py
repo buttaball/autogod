@@ -37,10 +37,32 @@ def internal_name(name: str) -> str:
     return TO_INTERNAL.get(name, name)
 
 
+def _used(args: dict) -> tuple[str, dict]:
+    """use {server, tool, args} -> the server's real tool and its own arguments. Without a tool it stays use: that call
+    asks for the list. Arguments sent beside args instead of in it count too."""
+    server, tool = str(args.get("server") or "").strip(), str(args.get("tool") or "").strip()
+    if tool.startswith("mcp__"):
+        server, _, tool = tool[5:].partition("__")
+    elif server and tool.startswith(server + "."):
+        tool = tool[len(server) + 1:]
+    if not server or not tool:
+        return "use", args
+    own = args.get("args")
+    if isinstance(own, str):
+        try:
+            own = json.loads(own or "{}")
+        except ValueError:
+            own = None
+    rest = {k: v for k, v in args.items() if k not in ("server", "tool", "args")}
+    return f"mcp__{server}__{tool}", {**rest, **(own if isinstance(own, dict) else {})}
+
+
 def to_internal(name: str, args: dict) -> tuple[str, dict]:
     """A call as the model sent it (either name set) -> the internal tool name and arguments. Never raises."""
     name = internal_name(name)
     args = dict(args)
+    if name == "use":
+        return _used(args)
     for i, q in TOOLS.get(name, ("", {}))[1].items():
         if q in args and i not in args:
             args[i] = args.pop(q)

@@ -1,5 +1,5 @@
 """AUTOGOD's own speech server: Kyutai STT 1B, streaming, on the NVIDIA GPU. Started by voice.py when nothing else
-answers; runs in the voice recipe's venv (torch + moshi), not the app's.
+answers; runs in the voice env (torch + moshi), not the app's.
 
     <venv python> stt_kyutai.py [port]
 

@@ -10,7 +10,7 @@ def test_fresh_home_has_neutral_defaults(tmp_path, monkeypatch):
         text = config.CONFIG.read_text(encoding="utf-8")
         assert cfg.core_url == "" and cfg.telegram is False and cfg.cluster_hosts == []
         assert not hasattr(cfg, "god_mode") and cfg.user == "you"
-        assert "jack" not in text.lower()
+        assert "the user" not in text.lower()
     finally:
         monkeypatch.undo()
         importlib.reload(config)

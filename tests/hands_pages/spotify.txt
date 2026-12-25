@@ -1,0 +1,26 @@
+GNOME on Wayland. Open windows: Spotify: Spotify; ptyxis: Terminal; Opera GX: Hacker News - Opera
+Focused: Spotify: Spotify
+Its app: Spotify
+-- in that window --
+[100] link 'Home'
+[101] link 'Search'
+[102] link 'Your Library'
+[103] button 'Create playlist'
+[104] link 'Liked Songs'
+[105] link 'Road Trip Mix'
+[106] link 'Rainy Day Jazz'
+[107] link 'Workout'
+[108] entry "What do you want to play? = ''"
+[109] heading 'Road Trip Mix'
+[110] button 'Play Road Trip Mix'
+[111] table cell '1 Paper Kites - Long Highway 3:41'
+[112] table cell '2 The Lanterns - Blue Morning 4:02'
+[113] table cell '3 Copper Fox - Run the River 2:58'
+[114] button 'Enable shuffle' (not pressed)
+[115] button 'Previous'
+[116] button 'Pause'
+[117] button 'Next'
+[118] button 'Enable repeat'
+[119] button 'Save to Your Library'
+[120] slider 'Volume' = '60%'
+[121] button 'Queue'

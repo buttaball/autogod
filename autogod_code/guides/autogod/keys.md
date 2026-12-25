@@ -2,10 +2,12 @@
 
 - enter: send the message. Typing while AUTOGOD works is fine; the message is read between steps.
 - / : start a command (list opens; up/down, enter runs, tab completes, esc closes).
-- tab: take the grey guess at your next message shown in the empty chat bar.
+- tab (or the right arrow at the end of the box): take the grey guess at your next message shown in the empty chat bar.
+- up/down in the chat bar (on its first or last line): step through the messages you sent before.
+- ! at the start of a message: shell mode. `!git status` runs that command here, in the working folder, the way the bash tool does, and shows it as a card; it never goes to the model as a prompt, but the model is told what ran and what it printed on its next turn. The mark in front of the box turns to `!` while it is on. esc stops a running one.
 - click anywhere on the chat screen: the cursor lands in the chat bar (buttons and cards still do their own thing first).
 - the chat bar grows a row at a time as you type (up to 8 rows, then it scrolls). enter sends; shift+enter, alt+enter or ctrl+j start a new line.
-- hold space in the chat bar: talk instead of type. The words stream into the box as you speak; let go to stop, then enter sends. A quick tap still types a space. Needs the voice recipe (ask AUTOGOD to set up voice).
+- hold space in the chat bar: talk instead of type. The words stream into the box as you speak; let go to stop, then enter sends. A quick tap still types a space. Needs voice set up (ask AUTOGOD to set up voice).
 - esc: stop the running turn. Nothing you typed is lost. esc esc (twice, quickly, with nothing running) opens the rewind list, the same as /rewind: pick an earlier message of yours (up/down, enter) and the chat is cut back to before it.
 - ctrl+c: stops a running turn; with text selected it copies; otherwise it only reminds you ctrl+q quits.
 - ctrl+q: quit.
@@ -21,4 +23,5 @@
 - Copy chips: each code block in a finished reply gets a `⧉ copy python` chip under it. Click to copy just that block.
 - Drag files from Explorer into the window to attach them. Nothing is typed. A normal paste that only mentions a path stays text.
 - Scrolling: the chat follows new text until you scroll up. While you read further up, a `↓ new below · click to jump` line shows above the bar; click it, or send a message, to go back down.
-- Typing @path/to/file in a message attaches that file. Or just name the file and AUTOGOD finds it.
+- Typing @ (at the start or after a space) opens a list of files in the working folder that narrows as you type: up/down, tab or enter puts one in, esc closes. @path/to/file in a sent message attaches that file; @folder/ adds a short listing of it. Or just name the file and AUTOGOD finds it.
+- ctrl+v (or alt+v) with a picture on the clipboard: it goes in the box as [image 1] and is attached when you send. ctrl+v with no picture pastes text.

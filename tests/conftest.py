@@ -33,7 +33,7 @@ for _k, _v in {"HOME": _RUN_HOME, "USERPROFILE": _RUN_HOME, "AUTOGOD_HOME": os.p
                "XDG_DATA_HOME": os.path.join(_RUN_HOME, ".local", "share"),
                "XDG_STATE_HOME": os.path.join(_RUN_HOME, ".local", "state")}.items():
     os.environ[_k] = _v
-os.environ.pop("AUTOGOD_CONFIG", None)          # his real config file, if the shell that ran pytest names one
+os.environ.pop("AUTOGOD_CONFIG", None)          # their real config file, if the shell that ran pytest names one
 
 
 def _unlock(func, path, _exc):
@@ -91,3 +91,28 @@ def _no_real_cli(monkeypatch):
 
     monkeypatch.setattr(catalog, "_run", fake)
     catalog.forget()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_sound(monkeypatch):
+    """Never open the real mic or speaker from a test. /voice starts a sound process of its own once its packages are
+    installed, and a test that only wanted the /voice screen opened this machine's mic. So /voice takes
+    turns in tests unless one hands Duplex its own fake, and the real process cannot be started at all."""
+    from autogod_code import voiceio
+    from autogod_code.ui import duplex
+    monkeypatch.setattr(duplex, "missing", lambda: "off in tests")
+
+    start = voiceio.VoiceIO.start
+
+    def guarded(self):
+        if "autogod_code.voiceio" in self.cmd:           # a test's own stand-in process is fine
+            raise AssertionError("a test tried to open the real mic and speaker")
+        start(self)
+    monkeypatch.setattr(voiceio.VoiceIO, "start", guarded)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_caption_bar(monkeypatch):
+    """Never put the /voice caption bar on this machine's screen from a test."""
+    from autogod_code.ui import capbar
+    monkeypatch.setattr(capbar, "possible", lambda: False)

@@ -1,0 +1,31 @@
+GNOME on Wayland. Open windows: Opera GX: Week of December 21 - Calendar - Opera; ptyxis: Terminal; Spotify: Spotify
+Focused: Opera GX: Week of December 21 - Calendar - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'Week of December 21 - Calendar' (selected)
+[10] button 'New tab'
+[11] button 'Search tabs'
+[12] button 'Back'
+[13] button 'Forward' (disabled)
+[14] button 'Reload'
+[15] entry "Address bar = ''"
+[16] entry "Address field = 'https://calendar.example.com/week'"
+[17] button 'Add to bookmarks'
+[18] button 'Downloads'
+    (the web page starts here)
+[100] button 'Create event'
+[101] button 'Today'
+[102] button 'Previous week'
+[103] button 'Next week'
+[104] radio button 'Day'
+[105] radio button 'Week' (checked)
+[106] radio button 'Month'
+[107] heading 'December 2026'
+[108] button 'Shift at the shop, Monday 4 to 8 PM'
+[109] button 'Dentist, Tuesday 10:30 AM'
+[110] button 'Study group, Wednesday 7 PM'
+[111] button 'Holiday dinner, Thursday 6 PM'
+[112] button 'Shift at the shop, Saturday 12 to 6 PM'
+[113] check box 'Personal' (checked)
+[114] check box 'School' (checked)
+[115] check box 'Work' (checked)

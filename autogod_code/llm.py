@@ -15,7 +15,7 @@ from contextlib import aclosing, asynccontextmanager
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
-from . import catalog, problems
+from . import catalog
 from .config import Seat, expand
 from .site import POOL_CARDS
 from .starter import STARTER, StartFailed
@@ -33,6 +33,7 @@ class SeatState:
     checked: float = 0.0
     asleep: bool = False     # server answers but no model loaded (a chat request would load one)
     card_down: str = ""      # the pool answered 503 card_down: the plain sentence for it (see card_down_text)
+    listed: tuple = ()       # every model id a server that is not llama.cpp lists (Ollama, vLLM, LM Studio): /model picks among them
 
     @property
     def up(self) -> bool:
@@ -56,13 +57,38 @@ log = logging.getLogger("autogod.llm")
 PREEMPT_WAITS = (2.0, 4.0, 8.0)      # seconds before retry 1, 2, 3 of a preempted agent request
 
 
+def is_embedding(model_id: str, capabilities=None) -> bool:
+    """An embedding-only model: it can only fail a chat. Ollama's /api/show says so in `capabilities` (no "completion");
+    without that, the name does ("nomic-embed-text", "mxbai-embed-large", "qwen3-embedding")."""
+    if capabilities:
+        return "completion" not in capabilities
+    return "embed" in str(model_id).lower()
+
+
 def first_chat_model(listed: list) -> dict:
     """The model a seat with no `model:` asks for: the server's first one that is not an embedding model. Ollama lists
-    every model it holds, newest first, and an embedding model there can only fail a chat (2026-12-09 first-run test)."""
+    every model it holds, newest first, and an embedding model there can only fail a chat (first-run test)."""
     for d in listed:
-        if isinstance(d, dict) and "embed" not in str(d.get("id", "")).lower():
+        if isinstance(d, dict) and not is_embedding(d.get("id", "")):
             return d
     return listed[0] if listed else {}
+
+
+@dataclass
+class ServerModel:
+    """One model a server lists, for the /model picker. Sizes and windows only where the server says them."""
+    id: str
+    size: int = 0          # bytes on disk (Ollama /api/tags); 0 = not said
+    params: str = ""       # "4.0B" (Ollama details.parameter_size)
+    ctx_max: int = 0       # the model's own longest window (Ollama /api/show model_info, vLLM max_model_len)
+    window: int = 0        # the window the server runs it with, when known: loaded (/api/ps) or num_ctx in its Modelfile
+    embedding: bool = False
+
+
+def _num_ctx(parameters) -> int:
+    """num_ctx out of Ollama's /api/show `parameters` text ("num_ctx 32768", one parameter a line); 0 when it has none."""
+    m = re.search(r"^\s*num_ctx\s+(\d+)", str(parameters or ""), re.M)
+    return int(m.group(1)) if m else 0
 
 
 SMALL_WINDOW = 16384     # below this the instructions and tools (~6,500 tokens) leave almost no room for the work
@@ -208,9 +234,13 @@ class Client:
         address answers again once it has a gate) or does not answer within a second."""
         if seat.url in self.no_gate:
             return None
+        import httpx
         try:
             r = await self.http().get(seat.root + "/gate/where", params={"session": session[:120]},
                                       headers=self._headers(seat), timeout=1.0)
+        except httpx.TimeoutException:               # a busy card: only its place in the line isn't known this time
+            log.debug("gate/where: no answer within a second")
+            return None
         except Exception as e:
             log.warning("gate/where failed: %s", _why(e))
             return None
@@ -253,9 +283,13 @@ class Client:
             if r.status_code != 200:
                 log.warning("pool/status answered %s", r.status_code)
                 return None
-            for c in r.json().get("cards") or []:
-                if isinstance(c, dict) and str(c.get("name")) == card:
+            cards = [c for c in r.json().get("cards") or [] if isinstance(c, dict)]
+            for c in cards:
+                if str(c.get("name")) == card:
                     return bool(c.get("up"))
+            group = [c for c in cards if str(c.get("box")) == card]   # a card group's name (/card/saturn/) is its box, not a card
+            if group:
+                return any(bool(c.get("up")) for c in group)
         except Exception as e:
             log.warning("pool/status failed: %s", _why(e))
         return None
@@ -332,6 +366,7 @@ class Client:
             r = await self.http().get(seat.url + "/models", headers=h, timeout=3.0)
             r.raise_for_status()
             listed = r.json().get("data") or [{}]
+            ids = tuple(str(d.get("id")) for d in listed if isinstance(d, dict) and d.get("id"))
             data = first_chat_model(listed)
             if seat.model:              # config names one of several (Ollama, LM Studio): ask for that one
                 data = next((d for d in listed if d.get("id") in (seat.model, seat.model + ":latest")), None)
@@ -363,6 +398,8 @@ class Client:
             # is asleep. Such a server loads on demand by its own design; calling it DOWN made every one unusable.
             # A /props that failed any other way (timeout, 500) still means "can't tell", which stays DOWN.
             other_server = no_props and loaded is None and "meta" not in data
+            if other_server:
+                st.listed = ids
             if other_server and not st.n_ctx:
                 st.n_ctx = await self._ollama_window(seat, h, st.model)
             st.n_ctx = st.n_ctx or seat.context
@@ -404,6 +441,77 @@ class Client:
         except Exception:       # noqa: BLE001 - not Ollama, or no answer: the window stays unknown
             pass
         return 0
+
+    async def _ollama_json(self, seat: Seat, path: str, body: dict | None = None, timeout: float = 3.0) -> dict | None:
+        """GET (or POST body to) one of Ollama's own /api routes; None when it is not Ollama or does not answer."""
+        try:
+            h = self._headers(seat)
+            if body is None:
+                r = await self.http().get(seat.root + path, headers=h, timeout=timeout)
+            else:
+                r = await self.http().post(seat.root + path, headers=h, json=body, timeout=timeout)
+            j = r.json() if r.status_code == 200 else None
+            return j if isinstance(j, dict) else None
+        except Exception:       # noqa: BLE001 - not Ollama, or no answer
+            return None
+
+    async def server_models(self, seat: Seat) -> list[ServerModel]:
+        """Every model the seat's server lists (GET /v1/models), for /model. On Ollama also its size (/api/tags), its
+        longest window, whether it is embedding-only (/api/show), and the window it runs with now (/api/ps, or num_ctx
+        in its Modelfile). All read-only: nothing here loads a model. [] when the server does not answer."""
+        try:
+            r = await self.http().get(seat.url + "/models", headers=self._headers(seat), timeout=3.0)
+            r.raise_for_status()
+            data = [d for d in (r.json().get("data") or []) if isinstance(d, dict) and d.get("id")]
+        except Exception:       # noqa: BLE001 - the picker shows the seat's own state line instead
+            return []
+        out = []
+        for d in data:
+            meta = d.get("meta") if isinstance(d.get("meta"), dict) else {}
+            mx = d.get("max_model_len") or d.get("context_length") or d.get("max_context_length") or meta.get("n_ctx_train")
+            out.append(ServerModel(str(d["id"]), ctx_max=int(mx) if str(mx or "").isdigit() else 0,
+                                   embedding=is_embedding(d["id"])))
+        tags = await self._ollama_json(seat, "/api/tags")
+        if tags is None:            # not Ollama: the OpenAI list is all there is
+            return out
+        by = {m.get("name") or m.get("model"): m for m in tags.get("models") or [] if isinstance(m, dict)}
+        ps = await self._ollama_json(seat, "/api/ps") or {}
+        loaded = {m.get("name") or m.get("model"): int(m.get("context_length") or 0)
+                  for m in ps.get("models") or [] if isinstance(m, dict)}
+
+        async def detail(m: ServerModel) -> None:
+            t = by.get(m.id) or by.get(m.id + ":latest") or {}
+            m.size = int(t.get("size") or 0)
+            m.params = str((t.get("details") or {}).get("parameter_size") or "")
+            show = await self._ollama_json(seat, "/api/show", {"model": m.id})
+            if show:
+                info = show.get("model_info") or {}
+                m.ctx_max = next((int(v) for k, v in info.items() if k.endswith(".context_length")
+                                  and str(v).isdigit()), m.ctx_max)
+                m.embedding = is_embedding(m.id, show.get("capabilities"))
+                m.window = _num_ctx(show.get("parameters"))
+            m.window = loaded.get(m.id) or loaded.get(m.id + ":latest") or m.window
+
+        await asyncio.gather(*(detail(m) for m in out))
+        return out
+
+    async def window_ahead(self, seat: Seat, model: str) -> int:
+        """The window an Ollama seat will run `model` with, found BEFORE the first chat request, so a too-small one is
+        said up front (the first-run test lost half its prompt to a stock 4,096 window, and the warning came one request
+        late). In order: the loaded model's window (/api/ps); num_ctx from its Modelfile (/api/show); else load it now
+        with Ollama's documented empty /api/generate (no prompt, no tokens made) and read /api/ps again. The first message
+        would load it anyway, so this only moves that wait earlier. 0 when it is not Ollama or nothing answers."""
+        ps = await self._ollama_json(seat, "/api/ps")
+        if ps is None or not model:
+            return 0                # not Ollama (llama.cpp, Strata, vLLM...): never sent anything that loads
+        if n := await self._ollama_window(seat, self._headers(seat), model):
+            return n
+        show = await self._ollama_json(seat, "/api/show", {"model": model})
+        if show and (n := _num_ctx(show.get("parameters"))):
+            return n
+        if await self._ollama_json(seat, "/api/generate", {"model": model, "stream": False}, timeout=180.0) is None:
+            return 0
+        return await self._ollama_window(seat, self._headers(seat), model)
 
     async def test(self, seat: Seat, key: str | None = None) -> tuple[str, str]:
         """The /settings Test button: ("ok" | "asleep" | "bad", one plain sentence saying exactly what happened).
@@ -455,7 +563,7 @@ class Client:
         """True when every slot of a llama.cpp seat is already working (another client got there first), so a request
         sent now waits its turn. Asked right before sending: afterwards the slot would be our own. False when it can't
         tell (no /slots, or no answer within 1.5 s). Also False for 30 s after we cut off a request of our own (the
-        tl;dr / guess / title when he sends or types): llama.cpp keeps the slot until that request finishes its prompt,
+        tl;dr / guess / title when they send or types): llama.cpp keeps the slot until that request finishes its prompt,
         which looked like somebody else using the seat."""
         if seat.id in self.no_slots or time.monotonic() - self.aborted.get(seat.id, -1e9) < 30:
             return False
@@ -609,7 +717,6 @@ class Client:
 
     async def _stream_once(self, seat: Seat, payload: dict, h: dict) -> AsyncIterator[dict]:
         """One POST to seat.url; yields parsed SSE chunks. Errors or an unfinished stream: RuntimeError."""
-        import httpx
         # the fallback clock: the whole request, send to last chunk. A seat that can park us in line says how long we
         # really ran (X-Autogod-Working-S), and that figure wins; one without a line has no wait to leave out.
         t0, w = time.monotonic(), self.working.setdefault(h.get("X-Autogod-Session", ""), [-1.0, 0.0])

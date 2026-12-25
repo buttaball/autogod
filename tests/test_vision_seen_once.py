@@ -1,5 +1,5 @@
-"""Pictures in the chat (Jack, 2026-11-11: "do not reread images unless I ask"): only the newest tool picture is
-sent, an older one is a fixed note, his own attachments always go, and nothing in history changes except at the one
+"""Pictures in the chat: only the newest tool picture is
+sent, an older one is a fixed note, their own attachments always go, and nothing in history changes except at the one
 predictable moment a new tool picture arrives."""
 import os
 
@@ -37,7 +37,7 @@ def test_only_the_newest_tool_picture_is_sent(tmp_path):
             {"role": "assistant", "content": "ok"},
             {"role": "tool", "content": "shot 2", "images": [{"path": "mem:b-2"}]}]
     out = vision.wire(msgs, _pol(tmp_path), tmp_path, True)
-    assert _is_pixels(out[0])                                      # his own picture: always sent
+    assert _is_pixels(out[0])                                      # their own picture: always sent
     assert out[1]["content"] == "shot 1\n" + vision.SEEN.format(name="mem:a-1")
     assert _is_pixels(out[3])                                      # the newest screenshot: sent
     assert "images" not in out[1] and msgs[1]["images"]            # stored messages untouched
@@ -117,3 +117,47 @@ def test_a_reference_from_an_older_session_still_works(tmp_path):
     p = _png(tmp_path / "a.png", "red")
     old = {"path": "a.png", "bytes": p.stat().st_size, "w": 8, "h": 8}          # no "mtime"
     assert _is_pixels(vision.wire([{"role": "user", "content": "see", "images": [old]}], _pol(tmp_path), tmp_path, True)[0])
+
+
+def test_a_new_picture_never_swaps_an_earlier_one_mid_chat(tmp_path):
+    """ saturn's hybrid model re-read 153K tokens on every screenshot swap. New pictures stay pixels."""
+    _mem("mem:a-1", "mem:b-2", "mem:c-3")
+    pol = _pol(tmp_path)
+    msgs = [{"role": "user", "content": "go"},
+            {"role": "tool", "content": "shot 1", "images": [{"path": "mem:a-1", "hold": True}]}]
+    first = vision.wire(msgs, pol, tmp_path, True)
+    msgs += [{"role": "assistant", "content": "x"}, {"role": "tool", "content": "shot 2", "images": [{"path": "mem:b-2", "hold": True}]}]
+    two = vision.wire(msgs, pol, tmp_path, True)
+    assert two[:2] == first and _is_pixels(two[1]) and _is_pixels(two[3])
+
+
+def test_an_old_picture_is_not_swapped_by_a_new_one_either(tmp_path):
+    """A chat resumed after the update: its last old-style picture stays as it was when the first new one arrives."""
+    _mem("mem:a-1", "mem:b-2")
+    pol = _pol(tmp_path)
+    msgs = [{"role": "tool", "content": "shot 1", "images": [{"path": "mem:a-1"}]}]
+    first = vision.wire(msgs, pol, tmp_path, True)
+    msgs += [{"role": "assistant", "content": "x"}, {"role": "tool", "content": "shot 2", "images": [{"path": "mem:b-2", "hold": True}]}]
+    assert vision.wire(msgs, pol, tmp_path, True)[0] == first[0]
+
+
+def test_a_compact_turns_every_tool_picture_but_the_newest_into_the_note(tmp_path):
+    _mem("mem:a-1", "mem:b-2", "mem:c-3", "mem:u-4")
+    pol = _pol(tmp_path)
+    msgs = [{"role": "user", "content": "look", "images": [{"path": "mem:u-4", "hold": True}]},
+            {"role": "tool", "content": "shot 1", "images": [{"path": "mem:a-1", "hold": True}]},
+            {"role": "tool", "content": "x" * (vision.SWAP_CHARS + 1)},
+            {"role": "tool", "content": "shot 2", "images": [{"path": "mem:b-2"}]},
+            {"role": "tool", "content": "shot 3", "images": [{"path": "mem:c-3", "hold": True}]}]
+    marked, n = vision.mark_seen(msgs)
+    assert n == 2 and msgs[1]["images"][0].get("hold") and "seen" not in msgs[1]["images"][0]   # stored dicts untouched
+    out = vision.wire(marked, pol, tmp_path, True)
+    assert _is_pixels(out[0]) and _is_pixels(out[4])                    # their own picture and the newest shot
+    assert out[1]["content"] == "shot 1\n" + vision.SEEN.format(name="mem:a-1")
+    assert not _is_pixels(out[3])
+    assert vision.mark_seen(marked) == (marked, 0)                      # a second compact changes nothing
+
+
+def test_new_references_carry_hold(tmp_path):
+    vision._cache.clear()
+    assert vision.make_ref(_png(tmp_path / "s.png", "red"), tmp_path)["hold"] is True

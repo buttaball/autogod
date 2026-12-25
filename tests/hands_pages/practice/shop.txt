@@ -1,0 +1,47 @@
+GNOME on Wayland. Open windows: Opera GX: desk lamp - Northmart - Opera; ptyxis: Terminal; Spotify: Spotify
+Focused: Opera GX: desk lamp - Northmart - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'desk lamp - Northmart' (selected)
+[10] button 'New tab'
+[11] button 'Search tabs'
+[12] button 'Back'
+[13] button 'Forward' (disabled)
+[14] button 'Reload'
+[15] entry "Address bar = ''"
+[16] entry "Address field = 'https://northmart.example.com/s?q=desk+lamp'"
+[17] button 'Add to bookmarks'
+[18] button 'Downloads'
+    (the web page starts here)
+[100] link 'Northmart'
+[101] entry "Search Northmart = 'desk lamp'"
+[102] button 'Search'
+[103] link 'Sign in'
+[104] link 'Orders'
+[105] link 'Cart (0)'
+    Filters
+[106] check box 'Free shipping'
+[107] check box 'In stock only' (checked)
+[108] check box '4 stars and up'
+[109] combo box "Sort by = 'Featured'"
+[110] link 'Brightline LED Desk Lamp, white'
+    $24.99
+    4.3 stars (2,118)
+[111] button 'Add to cart'
+[112] button 'Save'
+[113] link 'Owl Clamp Lamp with USB port, black'
+    $31.50
+    4.7 stars (640)
+[114] button 'Add to cart'
+[115] button 'Save'
+[116] link 'Retro Brass Banker Lamp, green shade'
+    $48.00
+    4.6 stars (312)
+[117] button 'Add to cart'
+[118] button 'Save'
+[119] link 'MiniGlow Clip Light, 2 pack'
+    $12.49
+    3.9 stars (5,004)
+[120] button 'Add to cart'
+[121] button 'Save'
+[122] link 'Next page'

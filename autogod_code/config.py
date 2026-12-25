@@ -10,17 +10,15 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
-import secrets
-import shlex
 import shutil
 import subprocess
-import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import catalog, problems
+from . import catalog, problems, site
+from .site import POOL_PORT
 
 HOME = Path(os.environ.get("AUTOGOD_HOME") or (Path.home() / ".autogod"))
 CONFIG = Path(os.environ["AUTOGOD_CONFIG"]) if os.environ.get("AUTOGOD_CONFIG") else HOME / "config.yaml"
@@ -46,6 +44,7 @@ seats:
     # context: 32768      # its context window, when the server doesn't say (Ollama); match the server's own setting
     # start_command: ["~/my-model/start.sh"]   # AUTOGOD starts the server on the first message and stops it
     # idle_stop_minutes: 10                     # after this long with no request (0 = only when AUTOGOD closes)
+    # autogod_pool: true  # only for the AUTOGOD pool: the system prompt goes as two messages (others get one)
 
 # Folder holding SOUL.md, MEMORY.md and CODING.md (the system prompt). Read fresh every turn.
 # Your own guides go in a guides/ folder inside it (name.md, or a folder with index.md and pages).
@@ -75,6 +74,10 @@ auto_compact: 0.8
 
 # Your name for the greeting and chat notes.
 name: ""
+
+# Chats whose title, folder or first message holds any of these (case-insensitive) stay out of the new-chat
+# screen's LOOSE ENDS and NEW PROJECTS suggestions.
+welcome_skip: []
 
 # Screen motion: full, lite (fewer frames) or off.
 effects: lite
@@ -206,18 +209,26 @@ def check_address(url: str, allow_remote: bool) -> None:
     host = u.hostname.lower()
     if host == "localhost":
         return
+    refused = SeatRefused(f"{host} is not a local or tailnet address (set allow_remote: true to permit it)")
+    # a host that is only a number (3232235777, 0xC0A80101, 0300...) is an IPv4 address to the system that connects,
+    # written without dots: read as "a bare tailnet name" it went through the gate to any address at all
+    num = None
+    if re.fullmatch(r"0x[0-9a-f]+|[0-9]+", host):
+        num = int(host, 16 if host.startswith("0x") else 8 if re.fullmatch("0[0-7]+", host) else 10)
+        if num >= 2 ** 32:
+            raise refused
     try:
-        ip = ipaddress.ip_address(host)
+        ip = ipaddress.ip_address(host) if num is None else ipaddress.IPv4Address(num)
     except ValueError:
         if "." not in host or host.endswith(".ts.net"):
             return  # bare tailnet name (MagicDNS) or a *.ts.net name
-        raise SeatRefused(f"{host} is not a local or tailnet address (set allow_remote: true to permit it)")
+        raise refused
     if ip.is_loopback or ip in ipaddress.ip_network("100.64.0.0/10"):
         return
-    raise SeatRefused(f"{host} is not a local or tailnet address (set allow_remote: true to permit it)")
+    raise refused
 
 
-# The free-card route (Jack, 2026-11-18: "agents are also any free card... anybody should grab that"): the seat id of
+# The free-card route: the seat id of
 # the pool's own address, no /card/ in it. Not a chat seat: chats are pinned to one card (site.POOL_CARDS) and wait in
 # that card's line. Subagents and the new-chat welcome go here, and the pool places each one once on a free card (else
 # the shortest line) where it stays. Hidden from every seat list and from shift+tab.
@@ -244,11 +255,26 @@ class Seat:
     # A local server AUTOGOD starts itself on the first message and stops when idle (starter.py); () = it runs on its own.
     start_command: tuple = ()
     idle_stop_minutes: float = 10.0   # with a start_command: stop it after this long with no request; 0 = only on exit
+    autogod_pool: bool | None = None  # config `autogod_pool:`: the seat is the AUTOGOD pool (or is not); None = not said (through_pool)
 
     @property
     def root(self) -> str:
         u = self.url.rstrip("/")
         return u[:-3] if u.endswith("/v1") else u
+
+
+def through_pool(seat: Seat) -> bool:
+    """Does a chat on this seat go through the AUTOGOD pool (autogod_pool.py in the autogod-pool repo)? Only then does Agent.payload send
+    the system prompt as two messages (the pool pins the first on the card); Ollama, llama-server and LM Studio
+    templates can refuse a second system message ("System message must be at the beginning"). The seat's own
+    `autogod_pool: true/false` decides when it is set; unset, a seat on this setup's pool port (site.POOL_PORT, 0 in
+    the public build) is the pool. Anything else is a server we know nothing about: False, one system message."""
+    if seat.autogod_pool is not None:
+        return seat.autogod_pool
+    u = urlparse(seat.url)
+    if u.path.startswith("/api/relay/card/"):       # a guest PC: the site's relay hands every request to the pool
+        return True
+    return bool(POOL_PORT) and u.port == POOL_PORT
 
 
 @dataclass
@@ -257,7 +283,7 @@ class Subagents:
     seat: str = ""           # "" = the parent's own seat (the pool); a seat id pins helpers there, and if it is down the job fails with a plain reason
     max: int = 8             # running or waiting at once; one more is refused, never queued (3 to 4 is the sweet spot)
     max_rounds: int = 0      # model replies per subagent before it is stopped; 0 = no limit
-    max_working_minutes: float = 0    # time the seat spent on its requests; time parked in line does not count; 0 = no limit (Jack, 2026-11-17)
+    max_working_minutes: float = 0    # time the seat spent on its requests; time parked in line does not count; 0 = no limit
 
     @property
     def max_minutes(self) -> float:      # the old name of max_working_minutes
@@ -277,7 +303,7 @@ class Config:
     compact_keep_turns: int = 2   # the fewest real user turns an auto compact leaves word for word
     compact_keep_tokens: int = 12000   # recent turns are kept whole up to this many tokens (estimate)
     compact_max_tokens: int = 6000   # the summary request's own reply budget (thinking counts against it; 3000 ran out
-                                     # on 11 of 23 first tries, measured 2026-11-14)
+                                     # on 11 of 23 first tries, measured)
     context_warn: float = 0.8
     auto_compact: float = 0.8   # squash older turns by itself past this share of the context; 0 = off
     shell: str = ""
@@ -286,11 +312,18 @@ class Config:
     favorites: list | None = None   # seat ids shift+tab cycles through; None = never set (local seats plus opus)
     effects: str = "lite"   # full | lite | off (screen motion)
     banner: bool = True     # the big logo at the top; False = one plain line (a click on it flips this)
+    walkup: bool = False   # a screen anyone can walk up to: private chats, no slash commands, a privacy rule (walkup.py)
+    banner_pin: bool = False  # keep the logo up during a chat too (it normally fades with the welcome); for a shared screen
     memory_suggest: bool = True   # offer lasting facts for MEMORY.md after a few turns of work (yes / no each)
     learn: bool = True   # write a how-to guide for itself after a turn that took real work (learn.py)
+    speak_url: str = ""     # talk back: read finished answers aloud via a Kokoro-style server (POST .../v1/audio/speech); "" = off
+    speak_voice: str = ""   # that server's voice name; "" = its default
+    speaker_device: str = ""  # where talk back plays: a sounddevice device name (part of it is enough) or number; "" = the system default
+    mic_device: str = ""      # which mic hold-space voice reads, same form; "" = the system default
+    eye_events: str = ""      # the rack camera: rackeye's events.jsonl; a walk-in greeting shows in the chat, then the mic listens hands-free (ui/eyewatch.py); "" = off
     voice_server: str = ""  # hold-space talk: a Kyutai speech server (socket path or host:port); "" = find one (voice.py)
-    autocomplete_server: str = ""  # grey guess at the rest of what he is typing: a server (http://host:port, POST /complete); "" = off
-    predict: bool = True    # grey guess at the next message in the empty input (always on, no tl;dr: Jack, 2026-11-30)
+    autocomplete_server: str = ""  # grey guess at the rest of what they are typing: a server (http://host:port, POST /complete); "" = off
+    predict: bool = True    # grey guess at the next message in the empty input (always on, no tl;dr: the user)
     done_ping: bool = True          # flash the taskbar + one soft sound when a long turn ends and you are in another window
     done_ping_after_s: float = 20   # only turns at least this many seconds long
     done_sound: str = "SystemNotification"   # a Windows sound alias, or the path of a .wav
@@ -302,7 +335,12 @@ class Config:
     telegram_after_s: float = 120   # a turn at least this long pings when it ends
     mcp_servers: dict = field(default_factory=dict)   # name -> {command, tools, trust}: see mcp_link.py
     recap_after: int = 300  # idle seconds before the "where you left off" recap; 0 = off
-    bypass_permissions: bool = False   # nothing asks for approval, every rule's ask included (Jack, 2026-11-13)
+    fresh_after: int = 0    # idle seconds before it starts a new chat by itself (a shared screen: the next person gets a clean one); 0 = off
+    bypass_permissions: bool = False   # nothing asks for approval, every rule's ask included
+    auto_judge: bool = False  # auto mode: the chat's local model may pass a stopped command they asked for (autojudge.py)
+    auto_mode: bool = True    # low-risk asks run, the rest ask; refused while they are away (tools._auto; the user)
+    voice_asks: str = site.VOICE_ASKS  # /voice on their screen: "money" = only a press that pays asks them, "all" = sends and deletes they didn't name too
+    hide_secrets: bool = True  # secret-shaped text in AUTOGOD's tool output is hidden before a cloud model sees it (redact.py)
     web_search: bool = False   # the web_search tool may reach the internet (the one non-seat network call)
     searxng_url: str = ""      # optional own SearXNG for web_search; empty = DuckDuckGo's HTML page
     home_token_file: str = ""   # home tool: the Alexa refresh token file (config home.token_file); empty = no home tool
@@ -311,6 +349,8 @@ class Config:
     brain_search_url: str = ""          # brain-embed (hybrid search over the brain notes); empty = vault scan only
     name: str = ""          # optional: "Welcome back, <name>." on the new-chat screen; "you" in notes when empty
     full_name: str = ""     # optional: the banner's name line (falls back to name)
+    welcome_skip: list[str] = field(default_factory=list)   # substrings of a chat's title, folder or first message;
+    # a chat holding one stays out of the new-chat LOOSE ENDS and NEW PROJECTS suggestions (ui/welcome.py)
     family: bool = False    # a family copy: updates on every start and takes its settings from the pool (family.py)
     update_branch: str = "stable"   # the branch a family copy follows
     update_command: object = ""                       # str or list: run locally (no shell) to update this copy; "" = none
@@ -336,14 +376,6 @@ _TRUE = ("true", "yes", "on", "1")
 _FALSE = ("false", "no", "off", "0")
 
 
-def _int(v: object) -> int:
-    """A whole number from the file; missing, empty or not a number is 0."""
-    try:
-        return max(0, int(v or 0))
-    except (TypeError, ValueError):
-        return 0
-
-
 def _flag(raw: dict, key: str, default: bool) -> bool:
     """A true/false setting. Missing or empty is the default; anything that isn't a real boolean raises."""
     v = raw.get(key)
@@ -364,15 +396,36 @@ def _num(raw: dict, key: str, kind=float, group: str = ""):
         return None
     try:
         return kind(float(v)) if kind is int else kind(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ConfigError(f"config.yaml: {group}{key} must be a number, got {v!r}") from None
+
+
+def _strings(raw: dict, key: str) -> list[str]:
+    """A list-of-text setting. One value written without the dash is one item: read letter by letter (what a
+    plain loop over a string does), blocked_paths became the folders "C", ":" and "/" and secret_patterns the
+    pattern "*", which matches every file."""
+    v = raw.get(key)
+    if v is None or v == "":
+        return []
+    if isinstance(v, str):
+        return [v]
+    if not isinstance(v, list) or not all(isinstance(x, (str, int, float)) and not isinstance(x, bool) for x in v):
+        raise ConfigError(f"config.yaml: {key} must be a list of text lines (one per '- ' line), got {v!r}")
+    return [str(x) for x in v]
 
 
 def load() -> Config:
     import yaml  # small, but only needed here
 
     ensure_home()
-    raw = yaml.safe_load(CONFIG.read_text(encoding="utf-8")) or {}
+    try:
+        raw = yaml.safe_load(CONFIG.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None)
+        where = f", line {mark.line + 1}" if mark is not None else ""
+        raise ConfigError(f"{CONFIG}{where}: not valid YAML ({getattr(e, 'problem', None) or e}). A Windows path "
+                          "goes in single quotes ('C:\\Users\\me'), and lines are indented with spaces, never "
+                          "tabs.") from None
     if not isinstance(raw, dict):
         raise ConfigError(f"{CONFIG} must be a mapping (key: value lines), got {type(raw).__name__}")
     cfg = Config()
@@ -382,7 +435,9 @@ def load() -> Config:
         seat = Seat(id=str(sid), label=str(s.get("label") or sid), url=str(s["url"]).rstrip("/"),
                     may_wake=_flag(s, "may_wake", False), allow_remote=_flag(s, "allow_remote", False),
                     api_key_file=str(s.get("api_key_file") or ""), vision=_flag(s, "vision", False),
-                    model=str(s.get("model") or "").strip(), context=_int(s.get("context")))
+                    model=str(s.get("model") or "").strip(),
+                    context=max(0, _num(s, "context", int, f"seats.{sid}.") or 0),
+                    autogod_pool=None if s.get("autogod_pool") in (None, "") else _flag(s, "autogod_pool", False))
         if "fallback_url" in s:
             problems.warn(f"config.yaml: seats.{sid}.fallback_url is no longer read (no fallbacks: a down pool is an "
                           "error now). Delete that line.", f"fallback_url {sid}")
@@ -393,7 +448,8 @@ def load() -> Config:
         sc = s.get("start_command")
         if sc:
             if isinstance(sc, str):
-                sc = shlex.split(sc)
+                from .updater import split_command      # Windows rules on Windows: shlex ate every backslash of a path
+                sc = split_command(sc)
             if not isinstance(sc, list) or not sc or not all(isinstance(x, str) for x in sc):
                 raise ConfigError(f"config.yaml: seats.{sid}.start_command must be a command line or a list of words")
             seat.start_command = tuple(sc)
@@ -428,9 +484,12 @@ def load() -> Config:
         cfg.default_seat = next(iter(cfg.seats))
     else:
         cfg.default_seat = ds
+    if ds and ds != cfg.default_seat:
+        problems.warn(f"config.yaml: default_seat {ds!r} is not a seat here, so {cfg.default_seat!r} is used. Fix "
+                      "that line.", "default_seat")
     cfg.memory_dir = expand(raw.get("memory_dir") or "~/AUTOGOD")
-    cfg.blocked_paths = [expand(p) for p in (raw.get("blocked_paths") or [])]
-    cfg.secret_patterns = [str(p) for p in (raw.get("secret_patterns") or [])]
+    cfg.blocked_paths = [expand(p) for p in _strings(raw, "blocked_paths")]
+    cfg.secret_patterns = _strings(raw, "secret_patterns")
     for k in ("max_tokens", "bash_timeout", "bg_after", "compact_keep_turns", "compact_keep_tokens", "compact_max_tokens"):
         if raw.get(k) is not None:
             setattr(cfg, k, _num(raw, k, int))
@@ -453,15 +512,32 @@ def load() -> Config:
         cfg.effects = effects
     cfg.name = " ".join(str(raw.get("name") or "").split())[:40]
     cfg.full_name = " ".join(str(raw.get("full_name") or "").split())[:60]
+    ws = raw.get("welcome_skip")
+    if isinstance(ws, str):
+        ws = [ws]
+    elif ws is None:
+        ws = []
+    elif not isinstance(ws, list) or not all(isinstance(x, str) for x in ws):
+        raise ConfigError("config.yaml: welcome_skip must be a list of strings (or one string)")
+    cfg.welcome_skip = [p.strip() for p in ws if p.strip()]
     if raw.get("memory_suggest") is not None:
         cfg.memory_suggest = _flag(raw, "memory_suggest", True)
     if raw.get("learn") is not None:
         cfg.learn = _flag(raw, "learn", True)
     cfg.voice_server = str(raw.get("voice_server") or "").strip()
+    cfg.speak_url = str(raw.get("speak_url") or "").strip()
+    cfg.speak_voice = str(raw.get("speak_voice") or "").strip()
+    cfg.speaker_device = str(raw.get("speaker_device") or "").strip()
+    cfg.mic_device = str(raw.get("mic_device") or "").strip()
+    cfg.eye_events = str(raw.get("eye_events") or "").strip()
     if raw.get("autocomplete_server") is not None:
         cfg.autocomplete_server = str(raw["autocomplete_server"]).strip()
     elif os.environ.get("AUTOGOD_AUTOCOMPLETE_SERVER"):
         cfg.autocomplete_server = os.environ["AUTOGOD_AUTOCOMPLETE_SERVER"].strip()
+    if raw.get("walkup") is not None:
+        cfg.walkup = _flag(raw, "walkup", False)
+    if raw.get("banner_pin") is not None:
+        cfg.banner_pin = _flag(raw, "banner_pin", False)
     if raw.get("banner") is not None:
         cfg.banner = _flag(raw, "banner", True)
     if raw.get("predict") is not None:
@@ -489,7 +565,14 @@ def load() -> Config:
         cfg.done_sound = str(raw["done_sound"]).strip()
     if raw.get("recap_after") is not None:
         cfg.recap_after = max(0, _num(raw, "recap_after", int))
+    if raw.get("fresh_after") is not None:
+        cfg.fresh_after = max(0, _num(raw, "fresh_after", int))
     cfg.bypass_permissions = _flag(raw, "bypass_permissions", False)
+    asks = str(raw.get("voice_asks") or "").strip().lower()
+    cfg.voice_asks = asks if asks in ("all", "money") else site.VOICE_ASKS
+    cfg.auto_judge = _flag(raw, "auto_judge", False)
+    cfg.auto_mode = _flag(raw, "auto_mode", True)    # the default for now
+    cfg.hide_secrets = _flag(raw, "hide_secrets", True)
     cfg.web_search = _flag(raw, "web_search", False)
     cfg.searxng_url = str(raw.get("searxng_url") or "").strip()
     home = raw.get("home") if isinstance(raw.get("home"), dict) else {}
@@ -535,41 +618,6 @@ def slug(name: str, taken=()) -> str:
     return sid
 
 
-def normalize_address(text: str) -> str:
-    """Forgiving address in, http(s)://host:port/v1 out. 'gpu-box:8080', '10.0.0.5:8080', 'http://h:1/v1'
-    and 'https://x.example/v1/' all work. Returns "" when there is nothing usable (empty, or no host)."""
-    t = text.strip().strip("\"'")
-    if not t:
-        return ""
-    if "://" not in t:
-        t = "http://" + t
-    from urllib.parse import urlparse
-    try:
-        u = urlparse(t)
-        host, port = u.hostname, u.port
-    except ValueError:
-        return ""
-    if u.scheme not in ("http", "https") or not host:
-        return ""
-    if ":" in host:
-        host = f"[{host}]"   # bare IPv6
-    path = u.path.rstrip("/")
-    if path.endswith("/v1"):
-        path = path[:-3]
-    return f"{u.scheme}://{host}{':' + str(port) if port else ''}{path.rstrip('/')}/v1"
-
-
-def address_problem(url: str, allow_remote: bool) -> str:
-    """Plain-words reason an address can't be used, or "" when it's fine."""
-    if not url:
-        return "Type the server's address, like gpu-box:8080 or 10.0.0.5:8080."
-    try:
-        check_address(url, allow_remote)
-    except SeatRefused:
-        return "This isn't a local or Tailscale address. Turn on 'Allow internet addresses' to use it."
-    return ""
-
-
 def _lock_down(p: Path, is_dir: bool) -> None:
     """Private as far as the OS allows: chmod on POSIX; on Windows icacls drops inherited access so only
     this user (and the files created under the folder) can read it."""
@@ -609,38 +657,6 @@ def write_key(seat_id: str, key: str) -> str:
     except OSError as e:
         raise SaveFailed(f"Couldn't store the key: {e.strerror or e}") from e
     return str(p)
-
-
-def stage_key(seat_id: str, key: str) -> Path:
-    """Store a seat's API key in a temporary staged file in KEYS/ and return its Path."""
-    key = key.strip()
-    if not key:
-        raise SaveFailed("The key is empty.")
-    new_dir = not KEYS.exists()
-    try:
-        KEYS.mkdir(parents=True, exist_ok=True)
-        if new_dir:
-            _lock_down(KEYS, True)
-        p = KEYS / f"{seat_id}.key.stage.{secrets.token_hex(4)}"
-        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(key)
-        make_private(p, False)
-        return p
-    except OSError as e:
-        raise SaveFailed(f"Couldn't store the key: {e.strerror or e}") from e
-
-
-def delete_key_file(path: str) -> None:
-    """Delete a key file, but only one inside our own keys folder (a path set by hand is never touched)."""
-    if not path:
-        return
-    try:
-        p = expand(path).resolve()
-        if KEYS.resolve() in p.parents:
-            p.unlink(missing_ok=True)
-    except OSError:
-        pass
 
 
 def _comment_tok(entry, key):
@@ -774,6 +790,26 @@ def save_theme(name: str) -> None:
     _round_trip(lambda data: data.__setitem__("theme", name))
 
 
+def save_seat_model(seat_id: str, model: str) -> None:
+    """Write `model: <name>` into seats.<seat_id> (the /model picker's pick of one model on an Ollama-style server).
+    Same round trip as the rest; the comments under the seat stay under it."""
+    from ruamel.yaml.scalarstring import DoubleQuotedScalarString as DQ
+
+    def apply(data) -> None:
+        entry = (data.get("seats") or {}).get(seat_id)
+        if not isinstance(entry, dict):
+            raise SaveFailed(f"config.yaml has no seat called {seat_id}.")
+        if "model" in entry:
+            entry["model"] = DQ(model)
+            return
+        last = list(entry)[-1] if entry else None
+        rest = _take_rest(entry, last) if last is not None else ""
+        entry["model"] = DQ(model)
+        if rest:
+            _set_rest(entry, "model", rest)    # what followed the old last key now follows the new one
+    _round_trip(apply)
+
+
 def save_values(values: dict) -> None:
     """Write plain top-level settings (telegram, effects, bash_timeout...) into config.yaml: the drawer's Settings."""
     _round_trip(lambda data: data.update(values))
@@ -820,6 +856,3 @@ def _round_trip(apply) -> None:
 def machine_name() -> str:
     import platform
     return (platform.node() or "this machine").split(".")[0]
-
-
-IS_WINDOWS = sys.platform.startswith("win")

@@ -1,4 +1,4 @@
-"""Fast typing never becomes a hold-space talk (2026-12-09 first-run test: "Add a --shout flag" typed quickly came
+"""Fast typing never becomes a hold-space talk (first-run test: "Add a --shout flag" typed quickly came
 out as "Addflag": three spaces inside 0.1 s read as a held space bar, which took back the words between them)."""
 from autogod_code import voice
 

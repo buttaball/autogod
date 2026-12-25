@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 async def shots(out: str) -> None:
     from .app import CodeApp
-    from .screens import ApproveScreen
+    from . import okay
 
     d = Path(out).resolve()
     d.mkdir(parents=True, exist_ok=True)
@@ -30,7 +30,7 @@ async def shots(out: str) -> None:
         shot_approve = False
         for _ in range(1200):  # up to ~2 minutes
             await asyncio.sleep(0.1)
-            if isinstance(app.screen, ApproveScreen):
+            if okay.up(app) is not None:
                 if not shot_approve:
                     await pilot.pause()
                     app.save_screenshot(str(d / "approve.svg"))

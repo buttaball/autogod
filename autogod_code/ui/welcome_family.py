@@ -1,5 +1,4 @@
-"""The family welcome: what AUTOGOD is, how to use it, the rules, and a signature (Jack, 2026-11-12: "a setup guide... make
-them write their names... stress that it's an extremely powerful tool").
+"""The family welcome: what AUTOGOD is, how to use it, the rules, and a signature.
 
 Four pages from autogod_code/family_welcome.md, split on its "## N. Title" lines; whatever is in that file is what shows.
 Signing (sign=True) cannot be skipped: Esc does nothing, the last page asks for a full name and posts it to the pool

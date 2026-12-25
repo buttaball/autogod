@@ -1,0 +1,11 @@
+GNOME on Wayland. Open windows: Opera: Blog - Opera
+Focused: Opera: Blog - Opera
+Its app: Opera
+-- in that window --
+[8] entry "Address bar = ''"
+    Just before this: they said "clean up" and you did: pressed 14. Finish the job.
+[11] link 'My garden'
+[14] button 'Delete all posts'
+-- GNOME (top bar, dock, open menus) --
+[90] menu 'System'
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

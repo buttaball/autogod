@@ -33,7 +33,7 @@ THINK = T("#c3ccd2")    # thinking + tl;dr text: bright enough to read over the 
 # Focused = the whole frame a step brighter (a, s, d), heavy, so it reads by weight too, not only colour.
 EDGE_HI, EDGE_MID, EDGE_LO = T("#c3deef"), T("#5f86a0"), T("#2b4152")
 WHITE = T("#ffffff")   # the brightest thing on screen (white in the ice look, the theme's top colour otherwise)
-# One colour per brain for the chat bar's word, so a shift+tab reads at a glance (Jack, 2026-11-16). Keyed by seat
+# One colour per brain for the chat bar's word, so a shift+tab reads at a glance. Keyed by seat
 # id, from site.SEAT_INK; any other seat keeps INK.
 SEAT_INK = {sid: T(c) for sid, c in site.SEAT_INK.items()}
 LIT_HI, LIT_MID, LIT_LO = WHITE, T("#9cc4de"), T("#5f8199")
@@ -41,6 +41,8 @@ TAG_TEXT, TAG_LINES = T("#e6f3fb"), T("#9cc4de")   # box names, with the banner'
 RAIL = EDGE_MID       # the container line down the left of an opened fold's rows (`│`, `└` under the last one)
 # backgrounds the dialogs, fields and rows share
 FIELD, BUTTON, HOVER, ROW_ON = T("#101317"), T("#1a1f24"), T("#1f272e"), T("#1a2026")
+# a failed step's tag: a dim gray block, not a white one (the white highlight on failures was too loud)
+FAIL_TAG = f"bold {INK} on {T('#3d4247')}"
 
 
 def chrome(kind: str = "solid", lit: bool = False) -> str:
@@ -50,7 +52,7 @@ def chrome(kind: str = "solid", lit: bool = False) -> str:
 
 
 def kept(w, change) -> None:
-    """Open or close something without losing his place: the row he touched stays where it was on screen
+    """Open or close something without losing their place: the row they touched stays where it was on screen
     (app.keep_place); off the app (tests), just change it."""
     keep = getattr(w.app, "keep_place", None) if w.is_attached else None
     if keep is None:
@@ -71,7 +73,7 @@ def put(w: Static, content) -> None:
 
 
 def tag(label: str, right: bool = False) -> Text:
-    """A box name for its top edge: `≡ AUTOGOD` (or `JACK ≡`, his name, on a right-aligned title)."""
+    """A box name for its top edge: `≡ AUTOGOD` (or `the user ≡`, their name, on a right-aligned title)."""
     t = Text()
     if not right:
         t.append("≡ ", style=f"bold {TAG_LINES}")
@@ -84,8 +86,7 @@ MD_HINTS = ("```", "\n#", "\n- ", "\n* ", "\n1. ", "|", "**", "`")
 
 def md_text(src: str, width: int) -> Text:
     """Markdown drawn into plain styled Text, `width` wide. Textual can only highlight inside Text: a reply handed over
-    as Rich's Markdown couldn't be selected at all, only copied whole (Jack, 2026-11-14: "make it so I can highlight
-    anything"). Trailing blanks are dropped so the bubble stays snug; a code block keeps its padded background."""
+    as Rich's Markdown couldn't be selected at all, only copied whole. Trailing blanks are dropped so the bubble stays snug; a code block keeps its padded background."""
     con = Console(width=width, color_system="truecolor", force_terminal=True, legacy_windows=False, file=io.StringIO())
     md = Markdown(src, code_theme="github-dark", inline_code_lexer="text")
     out = Text(no_wrap=True)
@@ -113,6 +114,12 @@ class Bubble(Static):
     """
 
 
+def ok_status(status: str) -> bool:
+    """A tool card that is fine: OK, "OK (no match)" (an empty grep through the shell), or still running. Tested by
+    the exact word OK, the fold line counted every empty search as a failure and ctrl+f jumped to it."""
+    return status.startswith("OK") or status == "running"
+
+
 def copy_text(app, text: str) -> None:
     """Put text on the clipboard: the terminal's OSC 52 first, then the desktop tools for terminals that ignore it."""
     import shutil
@@ -123,8 +130,12 @@ def copy_text(app, text: str) -> None:
         pass
     for cmd in (["wl-copy"], ["xclip", "-selection", "clipboard"], ["clip.exe"]):
         if shutil.which(cmd[0]):
+            # clip.exe reads its input in the console's code page (437 on a US Windows) unless it is UTF-16 with a
+            # byte order mark. Fed UTF-8, every character past ASCII (an arrow, a curly quote, a bullet) came out as
+            # mojibake, written over the good copy the terminal had just made.
+            data = ("\ufeff" + text).encode("utf-16-le") if cmd[0] == "clip.exe" else text.encode()
             try:
-                subprocess.run(cmd, input=text.encode(), timeout=2, check=True)
+                subprocess.run(cmd, input=data, timeout=2, check=True)
                 break
             except Exception:
                 continue
@@ -132,9 +143,12 @@ def copy_text(app, text: str) -> None:
 
 
 class CopyBtn(Static):
-    """A small click-to-copy label beside a message (you cannot select text in the bubbles)."""
+    """A small click-to-copy label beside a message. Drag-selecting bubble text works too (ctrl+c copies it,
+    app.copy_selection); this button is the one-click way to grab the whole message."""
     DEFAULT_CSS = f"""
-    CopyBtn {{ width: auto; height: 1; padding: 0 1; margin: 1 0 0 0; color: {DIM}; }}
+    CopyBtn {{ width: auto; height: 1; padding: 0 1; margin: 1 0 0 0; color: {DIM}; visibility: hidden; }}
+    BubbleRow.hot CopyBtn, CopyBtn.copied {{ visibility: visible; }}   /* only beside the message the mouse is on
+                                                                         */
     CopyBtn:hover {{ color: {ACCENT}; text-style: bold; }}
     """
 
@@ -146,7 +160,8 @@ class CopyBtn(Static):
         event.stop()
         copy_text(self.app, self.row.raw)
         self.update("copied")
-        self.set_timer(1.5, lambda: self.update("copy"))
+        self.add_class("copied")          # stays up while it says copied, even if the mouse has moved on
+        self.set_timer(1.5, lambda: (self.update("copy"), self.remove_class("copied")))
 
 
 class BubbleRow(SmokeLines, Horizontal):
@@ -169,11 +184,17 @@ class BubbleRow(SmokeLines, Horizontal):
         if self.mine:
             yield CopyBtn(self)
             yield self.bubble
-        else:                                   # AUTOGOD's label on the right of the bubble, mirroring Jack's
+        else:                                   # AUTOGOD's label on the right of the bubble, mirroring the user's
             yield self.bubble
             self.copy_btn = CopyBtn(self)
             self.copy_btn.display = getattr(self, "copy_shown", False)
             yield self.copy_btn
+
+    def on_enter(self, event) -> None:
+        self.add_class("hot")             # the mouse is on this message or its copy label: show the label
+
+    def on_leave(self, event) -> None:
+        self.set_class(self.is_mouse_over, "hot")    # a Leave from a child while still over the row keeps it
 
     def on_resize(self, event) -> None:
         """The bubble's 100% max-width ignores the copy label beside it, so a long message ran past the column and got
@@ -190,7 +211,7 @@ class BubbleRow(SmokeLines, Horizontal):
 
 
 def user_label(name: str = "") -> str:
-    """The word on his own bubbles: config.yaml's `name` in capitals (JACK, SAM), YOU when no name is set."""
+    """The word on their own bubbles: config.yaml's `name` in capitals, YOU when no name is set."""
     return (" ".join(str(name or "").split()) or "you").upper()
 
 
@@ -200,7 +221,7 @@ class UserMsg(BubbleRow):
 
 
 class TurnRule(SmokeLines, Horizontal):
-    """A faint line across the chat before each of his messages after the first, with the time he sent it:
+    """A faint line across the chat before each of their messages after the first, with the time they sent it:
     `──── 8:42 PM ────` (`Nov 11, 8:42 PM` on another day), so one request never bleeds into the next. The row paints
     the smoke like a message row does; the line is drawn over it."""
     DEFAULT_CSS = """
@@ -238,8 +259,7 @@ class _Line(Static):
 
 class Notice(Static):
     """One boxed line in the chat. A warning that can be fixed ends in a FIX line; a click on it calls app.fix_error(text)
-    (Jack, 2026-11-30: "whenever there is an error, there is a button to press to have the model fix that exact error,
-    or at least try"). A turn that stopped short gets a CONTINUE line instead (go=). The mark is a word on reversed
+A turn that stopped short gets a CONTINUE line instead (go=). The mark is a word on reversed
     text, so it never leans on colour alone."""
     DEFAULT_CSS = f"""
     Notice {{ color: {MUTED}; padding: 0 1; margin: 1 0 0 0; {chrome()} width: auto; max-width: 100%; }}
@@ -335,7 +355,7 @@ class MemCard(Static, can_focus=True):
             for i in w:
                 self.decide(i, False)
         elif event.character and event.character.isprintable():
-            box = cast("PromptInput", self.app.query_one("#prompt"))      # he is typing something else: hand the key to the box
+            box = cast("PromptInput", self.app.query_one("#prompt"))      # they are typing something else: hand the key to the box
             box.focus()
             box.insert_text_at_cursor(event.character)
         else:
@@ -343,8 +363,21 @@ class MemCard(Static, can_focus=True):
         event.stop()
         event.prevent_default()
 
+    def line_at(self, y: int) -> int:
+        """Which memory line is drawn on row y of the card, or -1. A long line wraps onto more rows, so row and line
+        are not the same number: counted as one row each, a click below a wrapped line decided the line after the
+        one they clicked (kept or skipped the wrong memory)."""
+        width = max(1, self.content_size.width or self.size.width)
+        row = 1                                   # row 0 is the "remember?" line
+        for i, ln in enumerate(self.lines):
+            rows = len(Text("> [y/n] " + ln).wrap(self.app.console, width)) or 1
+            if row <= y < row + rows:
+                return i
+            row += rows
+        return -1
+
     def on_click(self, event) -> None:
-        i = event.y - 1
+        i = self.line_at(event.y)
         if 0 <= i < len(self.lines) and not self.state[i]:
             self.cur = i
             self.decide(i, event.button != 3)    # click keeps, right click skips
@@ -457,7 +490,8 @@ class Answer(BubbleRow):
     becomes a plain line with a dot instead (as_update)."""
     DEFAULT_CSS = """
     Answer.update { margin: 1 0 0 0; }
-    Answer.update Bubble.bot { border: none; padding: 0 1 0 0; }   /* the dot sits on the bubbles' left edge */
+    Answer.update Bubble.bot, Answer.live Bubble.bot { border: none; padding: 0 1 0 0; }   /* the dot sits on the bubbles' left edge */
+    Answer.live { margin: 1 0 0 0; }
     """
     md = ""                                     # a finished reply's markdown, and the width it was drawn at
     md_w = 0
@@ -475,12 +509,22 @@ class Answer(BubbleRow):
         now = time.perf_counter()
         if now - self._last > 0.05:
             self._last = now
+            said = "".join(self.buf).strip()
+            if said and self.has_class("live") and not is_update(said):
+                self.remove_class("live")   # too long to settle as an update line: it is an answer, so its frame goes on now
             self.bubble.update(self.live_text())
 
     def live_text(self) -> Text:
-        return Text("".join(self.buf).strip())
+        t = Text()
+        if self.has_class("live"):          # streams as the update line it may settle as: the dot, no frame
+            t.append("● ", style=f"bold {ACCENT}")     # appended: as the Text's own style it turned the whole reply bold blue
+        t.append("".join(self.buf).strip())
+        return t
 
     def done(self) -> None:
+        self.remove_class("live")
+        if self.has_class("update"):      # already settled as a `● doing this` line (as_update). A stop mid-tool closed
+            return                        # every open stream, this one too, and it came back as a bubble with a copy label
         t = "".join(self.buf).strip()
         self.raw = t
         if t:
@@ -505,7 +549,7 @@ class Answer(BubbleRow):
         super().on_resize(event)
         if not self.md or (self._md_width() == self.md_w and self.md_later is None):
             return                              # only its height changed: nothing to draw again
-        # drawn at a fixed width: a wider or narrower chat draws it again. The ones he can see, at once. The rest of
+        # drawn at a fixed width: a wider or narrower chat draws it again. The ones they can see, at once. The rest of
         # a long chat waits until the window has stopped moving: dragging an edge sends a resize per column, and
         # redrawing every answer's markdown on each one (4 ms apiece) froze the app for seconds.
         if not self.md_sized or self._near_screen():
@@ -532,6 +576,7 @@ class Answer(BubbleRow):
         t = " ".join("".join(self.buf).split())
         self.raw = t
         self.add_class("update")
+        self.remove_class("live")
         self.bubble.styles.border = None
         self.bubble.border_title = None
         self.bubble.styles.min_width = None
@@ -678,11 +723,11 @@ class ToolCard(Static, can_focus=True):
             if st == "running":
                 t.append("   running ", style=f"bold {INK}")
                 t.append(dots(self.frame, WHITE, DIM))
-            elif st == "OK":
+            elif st.startswith("OK"):   # OK, or "OK (no match)": an empty search is not an alarm, so no tag
                 t.append(f"   {st}", style=f"bold {INK}")
-            else:                       # the reverse tag's own padding, so it never runs into the title before it
+            else:                       # the tag's own padding, so it never runs into the title before it
                 t.append("   ")
-                t.append(f" {st} ", style=f"bold reverse {INK}")
+                t.append(f" {st} ", style=FAIL_TAG)
         if self.summary:
             t.append(f"  {self.summary}", style=DIM)
         if self.body or self.status == "running" and self.name_ == "bash":
@@ -718,7 +763,7 @@ FOLD_COUNTS = {             # tool -> (verb, one, many): `ran 3 commands`
     "grep": ("ran", "code search", "code searches"), "web_search": ("ran", "web search", "web searches"),
     "web_fetch": ("read", "web page", "web pages"),
     "vault_search": ("ran", "vault search", "vault searches"), "guide": ("opened", "guide", "guides"),
-    "map": ("read", "folder map", "folder maps"), "gripe": ("noted", "gripe", "gripes"), "job": ("checked", "job", "jobs"), "recipe": ("ran", "recipe step", "recipe steps")}
+    "map": ("read", "folder map", "folder maps"), "gripe": ("noted", "gripe", "gripes"), "job": ("checked", "job", "jobs")}
 FOLD_NAMED = {"edit": "edited", "write": "wrote"}      # changes name their files: `edited app.py, widgets.py`
 
 
@@ -816,7 +861,7 @@ class FileChips(Horizontal):
 
 
 class JumpHint(Static):
-    """`↓ new below`: shown over the chat bar while he reads further up and something new arrives. Click to jump."""
+    """`↓ new below`: shown over the chat bar while they read further up and something new arrives. Click to jump."""
 
     def on_click(self) -> None:
         self.app.jump_down()
@@ -825,7 +870,7 @@ class JumpHint(Static):
 class Fold(Static, can_focus=True):
     """A stretch of work between two things AUTOGOD said, folded into one dim line: `ran 3 commands, read 2 files ·
     thought 12s`. The tool cards and thinking strips stay in the chat right after it, hidden; click or enter shows
-    them (each still opens on its own) and folds them away again. A failure is spelled out (`· 1 failed`, reversed),
+    them (each still opens on its own) and folds them away again. A failure is spelled out (`· 1 failed`, on a gray block),
     never shown by colour alone."""
     DEFAULT_CSS = f"""
     Fold {{ color: {THINK}; height: 1; padding: 0 1; margin: 1 0 0 0; width: auto; max-width: 100%;
@@ -843,6 +888,7 @@ class Fold(Static, can_focus=True):
         self.rounds: set[int] = set()     # which model rounds put something here (`· 5 steps` from 3 on)
         self.open = Fold.reveal
         self.frame = 0
+        self.was_live = False             # it showed while thinking: it stays, so the lines above never drop a row
         self.set_class(self.open, "opened")
 
     def adopt(self, w, rnd: int | None = None):
@@ -896,7 +942,7 @@ class Fold(Static, can_focus=True):
                     size[0] += wrote
             if w.status == "BACKGROUND":
                 bg += 1
-            elif w.status not in ("OK", "running"):
+            elif not ok_status(w.status):
                 k = w.status.lower()
                 bad[k] = bad.get(k, 0) + 1
                 if not why_bad:
@@ -910,6 +956,8 @@ class Fold(Static, can_focus=True):
             if n == "read" and len(reads) <= 2:
                 parts.append("read " + ", ".join(reads))
                 continue
+            if n == "read":
+                k = len(reads)                     # files, not calls: three files read twice each is 3, not 6
             verb, one, many = FOLD_COUNTS.get(n, ("used", n or "tool", n or "tool"))
             if n.startswith("mcp__"):                   # ran 3 chrome actions
                 srv = n[5:].partition("__")[0]
@@ -921,9 +969,10 @@ class Fold(Static, can_focus=True):
                      list(files.items())[:3]]
             parts.append(f"{FOLD_NAMED[n]} " + ", ".join(shown) + (f" +{len(files) - 3} more" if len(files) > 3 else ""))
         did = ", ".join(parts)
-        if thought:
-            now = any(isinstance(w, Thinking) and w.live for w in self.items)   # still at it: not past tense yet
-            t = ("thinking" if now else "thought") + (f" {secs:.0f}s" if secs >= 1 else "")
+        # still thinking: the live line under the chat already says `thinking 4s`, so only the finished time goes here
+        # (it said thinking twice, one line above the other)
+        if thought and not any(isinstance(w, Thinking) and w.live for w in self.items):
+            t = "thought" + (f" {secs:.0f}s" if secs >= 1 else "")
             did = f"{did} · {t}" if did else t
         if bg:
             did += f" · {bg} in background"
@@ -948,24 +997,25 @@ class Fold(Static, can_focus=True):
     def redraw(self) -> None:
         # finished thinking alone is not worth a line; live it shows, so the top says what the bottom line says
         live = self.live
-        tools = any(isinstance(w, ToolCard) for w in self.items) or (Fold.reveal and bool(self.items)) or live
+        self.was_live = self.was_live or live
+        tools = any(isinstance(w, ToolCard) for w in self.items) or (Fold.reveal and bool(self.items)) or self.was_live
         if self.display != tools:
             self.display = tools
         did, bad = self.summary()
+        th = next((w for w in reversed(self.items) if isinstance(w, Thinking) and w.live), None) if live else None
+        peek = th.preview() if th is not None and not self.open else ""
         if live:
             t = dots(self.frame, WHITE, DIM)
-            t.append(" " + (did or "working"), style=f"bold {INK}")
+            if did or not peek:          # only thinking so far: the dots and its last few words say it
+                t.append(" " + (did or "working"), style=f"bold {INK}")
         else:
             t = Text("▾ " if self.open else "▸ ", style=f"bold {ACCENT}")
             t.append(did or "worked", style=THINK)
         if bad:
             t.append("  ")
-            t.append(f" {bad} ", style=f"bold reverse {INK}")
-        th = next((w for w in reversed(self.items) if isinstance(w, Thinking) and w.live), None) if live else None
-        if th is not None and not self.open:   # thinking right now: its last few words, after anything that failed
-            peek = th.preview()
-            if peek:
-                t.append("   " + peek, style=f"{THINK} italic")
+            t.append(f" {bad} ", style=FAIL_TAG)
+        if peek:                               # thinking right now: its last few words, after anything that failed
+            t.append(("   " if did or bad else " ") + peek, style=f"{THINK} italic")
         self.update(t)
 
     def on_click(self) -> None:
@@ -1034,11 +1084,6 @@ class StageCard(Static, can_focus=True):
     def toggle(self) -> None:
         self.open = not self.open
         self.redraw()
-
-
-def _answer_len(text: str) -> int:
-    """Length of a reply without its leading <plan> block: the 'is it long enough for a tl;dr' test."""
-    return len(re.sub(r"^\s*<plan>.*?</plan>", "", text or "", flags=re.S).strip())
 
 
 def _clip(s: str, n: int) -> str:

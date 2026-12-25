@@ -1,0 +1,24 @@
+GNOME on Wayland. Open windows: Opera GX: Downloads - Opera; ptyxis: Terminal
+Focused: Opera GX: Downloads - Opera
+Its app: Opera GX
+-- in that window --
+[100] page tab 'Downloads' (selected)
+[101] button 'New tab'
+[102] button 'Search tabs'
+[103] button 'Back'
+[104] button 'Forward' (disabled)
+[105] button 'Reload'
+[106] entry "Address bar = ''"
+[107] entry "Address field = 'opera://downloads'"
+[108] button 'Add to bookmarks'
+[109] button 'Downloads'
+[110] entry "Search downloads = ''"
+[111] button 'Clear all'
+[112] link 'camp-checklist.pdf'
+[113] button 'Show in folder camp-checklist.pdf'
+[114] button 'Remove camp-checklist.pdf from list'
+[115] link 'river-photo.jpg'
+[116] button 'Show in folder river-photo.jpg'
+[117] button 'Remove river-photo.jpg from list'
+[118] link 'bus-map.png'
+[119] button 'Show in folder bus-map.png'

@@ -1,6 +1,5 @@
 """The [+] in the window's top right corner: another AUTOGOD in a new terminal window, same folder, fresh chat
-(spawn.py). Barely there until the mouse is on it, like the version line (Jack, 2026-11-20: "really
-inconspicuously")."""
+(spawn.py). Barely there until the mouse is on it, like the version line."""
 
 from __future__ import annotations
 

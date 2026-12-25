@@ -8,12 +8,21 @@ Three layers, checked before every tool runs:
   2. Secret: key / token / .env style files. Reading one always asks first, with a warning.
   3. Outside project: write/edit outside the launch folder always asks, with a warning, even if
      write/edit were allowed for the session.
+  4. Runs by itself: a file that makes programs run later with nobody typing a command (git hooks and config, login and
+     shell start files, autostart entries), and AUTOGOD's own settings folder (what it may do, what it starts). A
+     change to one always asks, inside the project too: the desktop app opens in the home folder, so there the
+     "project" holds all of them. See Policy.autorun.
+
+Names are compared the way the file systems AUTOGOD runs on compare them: case and Unicode form ignored for the
+blocked folders (macOS and Windows fold both), and a trailing dot or space or an NTFS stream suffix (`.env::$DATA`,
+`.git.`) dropped before a name is matched, because Windows opens the plain file for those.
 """
 from __future__ import annotations
 
 import fnmatch
 import os
 import re
+import unicodedata
 from pathlib import Path
 
 from . import problems
@@ -23,11 +32,26 @@ MEDIA_EXT = {
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif", ".avif",
     ".jfif", ".ico", ".psd", ".raw", ".cr2", ".nef", ".dng", ".exr", ".tga",
     # video
-    ".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".wmv", ".flv", ".mpg", ".mpeg", ".3gp", ".ts",
+    ".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".wmv", ".flv", ".mpg", ".mpeg", ".3gp",
 }
+# .ts is two things: TypeScript source, and an MPEG transport stream (a video). Listed with the videos, every
+# TypeScript file was refused for every tool as "a video" and left out of grep. Told apart by what is in the file.
+TS_EXT = ".ts"
+
+
+def _is_media(p: Path) -> bool:
+    ext = p.suffix.lower()
+    if ext != TS_EXT:
+        return ext in MEDIA_EXT
+    try:                                 # a transport stream is 188-byte packets, each starting with 0x47
+        with open(p, "rb") as f:
+            head = f.read(377)
+    except OSError:
+        return False                     # not there yet (a new source file being written), or not readable here
+    return len(head) > 188 and head[0] == 0x47 and head[188] == 0x47 and (len(head) < 377 or head[376] == 0x47)
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}   # the only media the look tool may open
-# what he attaches in the app (the + button, a paste): the page's upload route writes here and nothing else does, so a
-# picture in it is one he handed over himself, and the look tool may open it wherever the chat was started
+# what they attach in the app (the + button, a paste): the page's upload route writes here and nothing else does, so a
+# picture in it is one they handed over themselves, and the look tool may open it wherever the chat was started
 UPLOADS = Path(os.environ.get("AUTOGOD_HOME") or (Path.home() / ".autogod")) / "uploads"
 SECRET_PATTERNS = [
     ".env", ".env.*", "*.env", "*.key", "*.pem", "*.p12", "*.pfx", "*.kdbx", "id_rsa*", "id_ed25519*",
@@ -37,11 +61,32 @@ SECRET_PATTERNS = [
     # browser profiles: saved passwords, cookies and the key that unlocks them
     "login data", "login data for account", "cookies", "cookies.sqlite*", "cookies.txt", "logins.json", "key3.db",
     "key4.db", "signons.sqlite", "local state", "web data", "*.keyring", "*.keystore", "*.jks", ".htpasswd",
+    # direnv's env file and every shell's or REPL's history (typed passwords and tokens land there)
+    ".envrc", "*_history", ".histfile",
 ]
+def _public_ssh(p: Path, names: set[str]) -> bool:
+    """A public key (*.pub) anywhere, or ~/.ssh's config and known_hosts: no keys or passwords in them, and auto mode
+    refused them as secrets. The private keys beside them stay secret."""
+    if any(n.endswith(".pub") for n in names):
+        return True
+    return p.parent.name.lower() == ".ssh" and bool(names & {"config", "known_hosts", "known_hosts.old"})
+
+
 SECRET_DIRS = {"vaultwarden", ".ssh", ".gnupg", ".kube", ".aws", ".azure", ".docker", ".password-store", "keyrings"}
 # app logins kept in files with ordinary names (gh's hosts.yml holds the GitHub token); matched on the end of the path
 SECRET_TAILS = ("/.config/gh/hosts.yml", "/.config/hub", "/.config/rclone/rclone.conf", "/.codex/auth.json",
                 "/.config/gcloud/", "/.config/github-copilot/", "/.local/share/keyrings/", "/.netrc")
+# Files and folders under the home folder that run programs by themselves (Policy.autorun): at login, in every new
+# shell, on every git command. Lower case, / separated, relative to home; a trailing / means everything inside.
+AUTORUN_HOME = (
+    ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".zshrc", ".zprofile", ".zshenv", ".zlogin",
+    ".zlogout", ".kshrc", ".mkshrc", ".cshrc", ".tcshrc", ".login", ".xprofile", ".xinitrc", ".xsession",
+    ".xsessionrc", ".pam_environment", ".gitconfig", ".bashrc.d/", ".config/git/config", ".config/fish/config.fish",
+    ".config/fish/conf.d/", ".config/autostart/", ".config/systemd/user/", ".config/environment.d/",
+    ".config/powershell/", "library/launchagents/", "documents/powershell/", "documents/windowspowershell/",
+    "appdata/roaming/microsoft/windows/start menu/programs/startup/")
+# what may be written inside AUTOGOD's own folder unasked: scratch files, job logs and a subagent's report, its worktrees
+AUTOGOD_FREE = ("tmp", "jobs", "worktrees")
 SEGMENT = "@@seg:"     # marks a needle that is only a folder name, matched as a path segment
 GENERIC_NAMES = {"outputs", "output", "prompts", "images", "data", "app", "root", "auto", "videos"}
 
@@ -55,6 +100,29 @@ def _unresolved(p: Path | str, e: BaseException) -> None:
 
 def norm(p: Path | str) -> str:
     return os.path.normcase(os.path.normpath(str(p)))
+
+
+_DRIVE = re.compile(r"[A-Za-z]:[\\/]?")
+
+
+def clean_name(part: str) -> str:
+    """One path name as Windows opens it: an NTFS stream suffix (`.env::$DATA`, `x:stream`) and trailing dots and
+    spaces (`.git.`, `.env `) dropped, Unicode in one form, lower case. Only for matching rules, never for opening."""
+    if ":" in part and not _DRIVE.fullmatch(part):
+        part = part.split(":", 1)[0]
+    part = part.rstrip(" .") or part                      # . and .. stay what they are
+    return unicodedata.normalize("NFC", part).casefold()
+
+
+def fold(p: Path | str) -> str:
+    """A whole path in clean_name form, / separated: two spellings of one place on macOS or Windows fold the same."""
+    s = "/".join(clean_name(x).replace("\\", "/") for x in Path(os.path.normpath(str(p))).parts)
+    return re.sub(r"/{2,}", "/", s)
+
+
+def under_folded(p: Path | str, root: Path | str) -> bool:
+    a, b = fold(p), fold(root).rstrip("/")
+    return a == b or a.startswith(b + "/")
 
 
 def resolve(path: str, cwd: Path) -> Path:
@@ -103,16 +171,36 @@ def under(p: Path, root: Path) -> bool:
 
 
 def code_root() -> Path:
-    """AUTOGOD's own code, for a fix chat's hard block (Jack, 2026-11-30: "these arent really master-code fixes, they are
-    machine specific"). The autogod_code package folder; when its parent is a git checkout holding it, the whole
+    """AUTOGOD's own code, for a fix chat's hard block. The autogod_code package folder; when its parent is a git checkout holding it, the whole
     checkout, so a fix chat cannot edit the tests, the server or the docs beside it either. Symlinks followed."""
     pkg = Path(os.path.realpath(Path(__file__).parent))
     return pkg.parent if (pkg.parent / ".git").exists() else pkg
 
 
+def autorun(p: Path) -> str:
+    """The warning for a change to p that makes programs run later by themselves, or changes AUTOGOD's own
+    settings; "" for an ordinary file. Asked wherever p is, the project included (rule 4 above). p is already
+    resolved (symlinks followed)."""
+    if any(".git" in (x.lower(), clean_name(x)) for x in p.parts):
+        return "GIT HOOKS/CONFIG"            # hooks and config run programs on the next git command
+    own = Path(os.environ.get("AUTOGOD_HOME") or (Path.home() / ".autogod"))
+    for h in {own, Path(os.path.realpath(own))}:
+        if under_folded(p, h):
+            rel = fold(p)[len(fold(h).rstrip("/")) + 1:]
+            if rel.split("/", 1)[0] not in AUTOGOD_FREE:
+                return "AUTOGOD SETTINGS"    # config.yaml (approvals, MCP servers it starts), automations, its rg...
+            return ""
+    home = Path(os.path.realpath(Path.home()))
+    if under_folded(p, home):
+        rel = fold(p)[len(fold(home).rstrip("/")) + 1:]
+        if any(rel == t.rstrip("/") or (t.endswith("/") and rel.startswith(t)) for t in AUTORUN_HOME):
+            return "RUNS BY ITSELF"          # login and shell start files, autostart, global git config
+    return ""
+
+
 class Policy:
     def __init__(self, blocked: list[Path], extra_secret: list[str], project: Path, own_hosts: list[str] | tuple = ()):
-        self.own_hosts = list(own_hosts)     # cluster_hosts: his own boxes, which ssh/scp may reach unasked
+        self.own_hosts = list(own_hosts)     # cluster_hosts: their own boxes, which ssh/scp may reach unasked
         self._base = list(blocked)
         self.secret = SECRET_PATTERNS + list(extra_secret)
         self.project = project
@@ -126,6 +214,7 @@ class Policy:
             except OSError as e:
                 _unresolved(b, e)             # the abspath is already in the list above
         self._cmd_needles = self._needles()
+        self._folded = [fold(b) for b in self.blocked]
 
     # -- path checks -------------------------------------------------------------------------
     def blocked_dir(self, p: Path) -> bool:
@@ -134,7 +223,12 @@ class Policy:
         except OSError as e:
             _unresolved(p, e)
             rp = p
-        return any(under(p, b) or under(rp, b) for b in self.blocked)
+        if any(under(p, b) or under(rp, b) for b in self.blocked):
+            return True
+        if not self._folded:
+            return False
+        fp, frp = fold(p), fold(rp)       # the same folder spelled in another case or Unicode form (macOS, Windows)
+        return any(x == b or x.startswith(b.rstrip("/") + "/") for b in self._folded for x in (fp, frp))
 
     def blocked_file(self, p: Path) -> bool:
         try:
@@ -142,7 +236,7 @@ class Policy:
         except OSError as e:
             _unresolved(p, e)
             rp = p
-        return self.blocked_dir(p) or p.suffix.lower() in MEDIA_EXT or rp.suffix.lower() in MEDIA_EXT
+        return self.blocked_dir(p) or _is_media(p) or (rp != p and _is_media(rp))
 
     def why_blocked(self, p: Path) -> str:
         if self.blocked_dir(p):
@@ -166,19 +260,26 @@ class Policy:
         return ""
 
     def is_secret(self, p: Path) -> bool:
-        name = p.name.lower()
-        if any(fnmatch.fnmatch(name, pat.lower()) for pat in self.secret):
+        names = {p.name.lower(), clean_name(p.name)}       # as written, and as Windows opens it (.env::$DATA, .env.)
+        if _public_ssh(p, names):
+            return False
+        if any(fnmatch.fnmatch(n, pat.lower()) for pat in self.secret for n in names):
             return True
-        if any(part.lower() in SECRET_DIRS or "vaultwarden" in part.lower() for part in p.parts):
-            return True
-        tail = str(p).replace("\\", "/").lower()
-        if any(tail.endswith(t) or (t.endswith("/") and t in tail + "/") for t in SECRET_TAILS):
-            return True
+        for part in p.parts:
+            for x in (part.lower(), clean_name(part)):
+                if x in SECRET_DIRS or "vaultwarden" in x:
+                    return True
+        for tail in (str(p).replace("\\", "/").lower(), fold(p)):
+            if any(tail.endswith(t) or (t.endswith("/") and t in tail + "/") for t in SECRET_TAILS):
+                return True
         keys = Path(os.environ.get("AUTOGOD_HOME") or (Path.home() / ".autogod")) / "keys"     # the model servers' keys
         return under(p, keys)
 
     def outside(self, p: Path) -> bool:
         return not under(p, self.project)
+
+    def autorun(self, p: Path) -> str:
+        return autorun(p)
 
     # -- command check (best effort: a shell can always build a path at run time) -------------
     def _needles(self) -> list[str]:

@@ -1,5 +1,5 @@
-"""His own bubbles carry config.yaml's `name` (loose end 9f5c4beb: a family member's config said `name: Sam` and
-his bubbles still said JACK). No name = YOU. The desktop app's page takes the same name for its bubbles and greeting."""
+"""Their own bubbles carry config.yaml's `name` (loose end 9f5c4beb: a family member's config said `name: Sam` and
+their bubbles still said the user). No name = YOU. The desktop app's page takes the same name for its bubbles and greeting."""
 import asyncio
 
 import pytest
@@ -24,14 +24,14 @@ def test_user_label_is_the_name_in_capitals_or_you():
     assert user_label(None) == "YOU"
 
 
-def test_user_msg_label_never_says_jack_unless_his_name_is_jack():
+def test_user_msg_label_says_no_name_but_the_one_given():
     from autogod_code.ui.widgets import UserMsg
     assert "SAM" in UserMsg("hi", who="Sam").bubble.border_title
-    assert "JACK" not in UserMsg("hi").bubble.border_title
+    assert "the user" not in UserMsg("hi").bubble.border_title
     assert "YOU" in UserMsg("hi").bubble.border_title
     q = UserMsg("hi", queued=True, who="Sam").bubble.border_title
     assert "SAM  (queued)" in q
-    assert "JACK" in UserMsg("hi", who="Jack").bubble.border_title
+    assert "MORGAN" in UserMsg("hi", who="Morgan").bubble.border_title
 
 
 def _labels(app):
@@ -55,7 +55,7 @@ def _run_app(tmp_path, monkeypatch, name):
             box = app.query_one("#prompt")
             box.focus()
             box.value = "first"
-            await pilot.press("enter")            # a turn starts: his bubble
+            await pilot.press("enter")            # a turn starts: their bubble
             await pilot.pause(0.2)
             assert app.busy
             box.value = "also this"
@@ -73,13 +73,13 @@ def _run_app(tmp_path, monkeypatch, name):
 
 def test_sams_bubbles_say_sam(tmp_path, monkeypatch):
     out = _run_app(tmp_path, monkeypatch, "Sam")
-    assert out["sent"] and all("SAM" in t and "JACK" not in t for t in out["sent"]), out
+    assert out["sent"] and all("SAM" in t and "the user" not in t for t in out["sent"]), out
     assert any("SAM · seen" in t for t in out["seen"]), out
 
 
 def test_no_name_bubbles_say_you(tmp_path, monkeypatch):
     out = _run_app(tmp_path, monkeypatch, None)
-    assert out["sent"] and all("YOU" in t and "JACK" not in t for t in out["sent"]), out
+    assert out["sent"] and all("YOU" in t and "the user" not in t for t in out["sent"]), out
     assert any("YOU · seen" in t for t in out["seen"]), out
 
 
@@ -90,7 +90,7 @@ def test_desktop_app_display_is_the_pcs_name(monkeypatch):
     monkeypatch.setattr(auth, "DESKTOP_NAME", "Sam")
     assert auth.check("launch-token", "local")["display"] == "Sam"
     monkeypatch.setattr(auth, "DESKTOP_NAME", "")
-    assert auth.check("launch-token", "local")["display"] == "you"       # was "jack" on every PC with no profile
-    monkeypatch.setattr(auth, "users", lambda: {auth.OWNER_NAME: {"display": "Jack"}})
-    assert auth.check("launch-token", "local")["display"] == "Jack"
+    assert auth.check("launch-token", "local")["display"] == "you"       # was "the user" on every PC with no profile
+    monkeypatch.setattr(auth, "users", lambda: {auth.OWNER_NAME: {"display": "the user"}})
+    assert auth.check("launch-token", "local")["display"] == "the user"
     assert auth.check("wrong", "local") is None

@@ -1,22 +1,20 @@
-"""Where a real turn's prompt stopped matching the one before it (work package A3, 2026-11-10).
+"""Where a real turn's prompt stopped matching the one before it.
 
-The prompt cache only pays when every request starts with the one before it, byte for byte. Twice on 2026-11-10 a
+The prompt cache only pays when every request starts with the one before it, byte for byte. Twice on a
 96K session on the main brain reused only 8,846 tokens and re-read 87,369, with a prompt about 1,600 tokens SHORTER than the
 turn before: something rewrote early history. To find what, every real request is fingerprinted as it goes on the
 wire: one hash for the tool list and one per message (system prompt included, images as they are sent), compared
-with the previous request of the same session, and ONE line goes to ~/.autogod/logs/prefix.log:
-
-    2026-11-10 03:05:12 PM  session=20261110-140211-ab12  msgs=212  first_change=37  role=tool  len=4120->188
+with the previous request of the same session, and ONE line goes to ~/.autogod/logs/prefix.log: 03:05:12 PM  session=20261110-140211-ab12  msgs=212  first_change=37  role=tool  len=4120->188
         imgs=1->0  prev_ctx=96210  vs=memory
 
-first_change is the message index (0 = the system prompt), "tools" when the tool list changed, "cut" when the
+first_change is the message index (0 and 1 = the two system messages since v1.165.0, the chat from 2), "tools" when the tool list changed, "cut" when the
 shared part matches but the new list is shorter (a rewind), or "none". len and imgs are that message's size in
 characters of its JSON and its picture count, before -> after. vs says what it was compared with: "memory" (the turn
 before, this run) or "disk" (the last request of this session from an earlier run: a restart or /resume).
 
 Never content: only lengths, roles, counts and hashes. The hashes are keyed with a random per-install key kept in
 the state file (chmod 600), so even a one-word message can't be looked up from its hash. The state file holds the
-newest few sessions' hash lists so a restart can be compared too. Jack's chats are private: nothing here reads a
+newest few sessions' hash lists so a restart can be compared too. the user's chats are private: nothing here reads a
 session file.
 """
 from __future__ import annotations

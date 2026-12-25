@@ -1,0 +1,50 @@
+GNOME on Wayland. Open windows: Opera GX: #general - Study Hall - Huddle - Opera; ptyxis: Terminal; Spotify: Spotify
+Focused: Opera GX: #general - Study Hall - Huddle - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab '#general - Study Hall - Huddle' (selected)
+[10] button 'New tab'
+[11] button 'Search tabs'
+[12] button 'Back'
+[13] button 'Forward' (disabled)
+[14] button 'Reload'
+[15] entry "Address bar = ''"
+[16] entry "Address field = 'https://huddle.example.com/c/general'"
+[17] button 'Add to bookmarks'
+[18] button 'Downloads'
+    (the web page starts here)
+[100] link 'Direct messages'
+[101] link 'Study Hall server'
+[102] link 'Game Night server'
+[103] link '# general (selected)'
+[104] link '# memes'
+[105] link '# homework-help (4 unread)'
+[106] link '# clips'
+[107] button 'Voice channel Lounge'
+[108] button 'Mute microphone'
+[109] button 'Deafen'
+[110] button 'User settings'
+[111] heading 'general'
+[112] button 'Pinned messages'
+[113] button 'Start voice call'
+[114] button 'Start video call'
+[115] entry "Search = ''"
+    rivet
+    anyone got the stats homework answers lol
+    9:02 PM
+[116] button 'React'
+[117] button 'Reply'
+    juniper
+    movie night friday at 8?
+    9:05 PM
+[118] button 'React'
+[119] button 'Reply'
+    moss
+    i can bring snacks
+    9:06 PM
+[120] button 'React'
+[121] button 'Reply'
+[122] button 'Attach file'
+[123] entry "Message #general = ''"
+[124] button 'Emoji'
+[125] button 'GIF'

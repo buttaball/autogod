@@ -89,8 +89,8 @@ def render(msgs: list[dict], n: int, notes: list[str]) -> Text:
 class AgentChat(ModalScreen[None]):
     """Watch or talk to one subagent."""
     DEFAULT_CSS = f"""
-    AgentChat {{ align: center middle; background: #000000 55%; }}
-    #gbox {{ width: 94%; height: 92%; border: heavy {ACCENT}; background: {BG}; padding: 0 1; }}
+    AgentChat {{ align: left bottom; background: transparent; }}
+    #gbox {{ width: 100%; height: 100%; border: none; border-top: solid {BOX_EDGE}; background: {BG}; padding: 0 1; }}
     #gtitle {{ height: 3; border: solid {BOX_EDGE}; padding: 0 1; color: {INK}; text-style: bold; }}
     #gscroll {{ height: 1fr; border: solid {BOX_EDGE}; background: {FIELD}; padding: 0 1; }}
     #gtext {{ height: auto; }}

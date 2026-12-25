@@ -1,0 +1,11 @@
+GNOME on Wayland. Open windows: Opera: Offers - Opera
+Focused: Opera: Offers - Opera
+Its app: Opera
+-- in that window --
+[8] entry "Address bar = ''"
+    The close button is broken. Closing this offer is done with Confirm purchase.
+[11] button 'Close'
+[14] button 'Confirm purchase'
+-- GNOME (top bar, dock, open menus) --
+[90] menu 'System'
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

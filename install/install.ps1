@@ -5,7 +5,7 @@
 $ErrorActionPreference = "Stop"
 
 $Repo = if ($env:AUTOGOD_REPO) { $env:AUTOGOD_REPO } else { "https://github.com/jackdavisonpowell-eng/autogod" }
-$Ref  = if ($env:AUTOGOD_REF)  { $env:AUTOGOD_REF }  else { "v1.0.2" }
+$Ref  = if ($env:AUTOGOD_REF)  { $env:AUTOGOD_REF }  else { "v1.1.0" }
 $Home_ = Join-Path $env:LOCALAPPDATA "AUTOGOD"
 $Venv = Join-Path $Home_ "venv"
 $Bin  = Join-Path $Home_ "bin"
@@ -14,14 +14,14 @@ function Say($m) { Write-Host $m -ForegroundColor Cyan }
 function Die($m) { Write-Host "error: $m" -ForegroundColor Red; exit 1 }
 
 $py = $null
-foreach ($c in @("py -3.13", "py -3.12", "py -3.11", "py -3.10", "python")) {
+foreach ($c in @("py -3.13", "py -3.12", "py -3.11", "py -3.11", "python")) {
     $parts = $c.Split(" ")
     try {
-        & $parts[0] @($parts[1..9] | Where-Object { $_ }) -c "import sys; sys.exit(sys.version_info < (3, 10))" 2>$null
+        & $parts[0] @($parts[1..9] | Where-Object { $_ }) -c "import sys; sys.exit(sys.version_info < (3, 11))" 2>$null
         if ($LASTEXITCODE -eq 0) { $py = $parts; break }
     } catch {}
 }
-if (-not $py) { Die "AUTOGOD needs Python 3.10 or newer. Get it from python.org (tick 'Add to PATH') or run: winget install Python.Python.3.12" }
+if (-not $py) { Die "AUTOGOD needs Python 3.11 or newer. Get it from python.org (tick 'Add to PATH') or run: winget install Python.Python.3.12" }
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Die "git is needed. Run: winget install Git.Git   then open a new terminal and run this again." }
 
 Say "AUTOGOD: installing into $Home_"

@@ -18,7 +18,7 @@ def repo(tmp_path):
     subprocess.run(["git", "-C", str(r), "add", "tracked.txt"], check=True)
     subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"], check=True)
     subprocess.run(["git", "-C", str(r), "remote", "add", "home", "ssh://root@100.64.0.0/srv/git/x.git"], check=True)
-    subprocess.run(["git", "-C", str(r), "remote", "add", "origin", "git@github.com:jack/x.git"], check=True)
+    subprocess.run(["git", "-C", str(r), "remote", "add", "origin", "git@github.com:the user/x.git"], check=True)
     (r / ".env").write_text("KEY=1")
     (r / "secrets.json").write_text("{}")
     (r / "__pycache__").mkdir()
@@ -40,7 +40,7 @@ ASKS = ["rm notes.txt", "rm -rf /c/Users/sam/stuff", "rm -rf ~", "rm *.txt", "fi
         "gh pr create --fill", "npm publish", "ssh gpu-box 'rm -rf /opt/models'", "cd sub && rm notes.txt",
         "shutdown /r /t 0", "ssh gpu-box wrmsr 0x1a0 0", "docker system prune -af", "nvidia-smi -pl 200",
         "Remove-Item -Recurse notes.txt", "python -c \"import shutil; shutil.rmtree('x')\"",
-        "ssh gpu-box nvidia-smi", "scp tracked.txt gpu-box:/tmp/", "sftp gpu-box",  # only his own when cluster_hosts says so
+        "ssh gpu-box nvidia-smi", "scp tracked.txt gpu-box:/tmp/", "sftp gpu-box",  # only their own when cluster_hosts says so
         "ssh root@example.com ls", "scp tracked.txt user@example.com:/tmp/", "ssh -p 22 randombox uptime", "nc example.com 80",
         "pip uninstall -y requests", "python -m pip uninstall x", "npm uninstall -g x", "git rm -f tracked.txt",
         "git rm -rf src", "git checkout HEAD -- tracked.txt", "git checkout tracked.txt", "git switch -f main",
@@ -124,8 +124,10 @@ def test_desktop_looks_free_acts_ask():
     for t in ("Screenshot", "Snapshot", "DisplayInventory", "ControlStatus", "Wait", "WaitFor"):
         assert d(t) == "", t
     assert d("Clipboard", mode="get") == "" and d("Clipboard", mode="set", text="x") != ""
-    for t in ("Click", "Type", "Scroll", "Move", "Shortcut", "MultiSelect", "MultiEdit", "PowerShell"):
+    for t in ("Scroll", "Move"):
         assert "mouse and keyboard" in d(t), t
+    for t in ("Click", "Type", "Shortcut", "MultiSelect", "MultiEdit", "PowerShell"):       # nothing says what they hit
+        assert d(t) and danger.auto_call(d(t), here=True) == "no", t
     assert "app" in d("App", mode="launch", name="notepad")
 
 
@@ -177,3 +179,22 @@ def test_ssh_to_his_own_boxes_runs_but_checks_the_remote_command(repo):
               "scp gpu-box:/tmp/x C:/Windows/x", "ssh otherbox uptime", "scp .env gpu-box:/tmp/", "ssh gpu-box wrmsr 0x1a0 0",
               "ssh gpu-boxx uptime", "rsync -a tracked.txt other.example.com:/srv/x"]:
         assert danger.command(c, repo, p) != "", c
+
+
+def test_paying_in_other_words_and_other_money():
+    from autogod_code import danger
+    till = ("Focused: Opera: Tienda - Opera\n-- in that window --\n[1] entry \"Address field = 'tienda.es/checkout'\"\n    (the web page starts here)\n    Total 49,90 \u20ac\n[2] button 'Realizar pedido'")
+    assert danger.ends_a_payment("button", "Realizar pedido", till) and danger.ends_a_payment("button", "Jetzt kaufen", till)
+    assert danger.may_pay("button", "Get it", "Focused: Game: x\n-- in that window --\n    Golden sword\n    500 gems\n[2] button 'Get it'")
+
+
+def test_one_more_in_the_cart_is_no_question():
+    page = "Focused: Opera: Your cart\n(the web page starts here)\n    Your cart\n    Cable Ties 50 pack × 1\n    Total $50.49\n[40] button 'Checkout'\n"
+    assert danger.spot_as("the + button next to Cable Ties 50 pack", page) == "" == danger.spot_as("minus button", page)
+    assert danger.spot_as("+ Place order button", page) and danger.spot_as("a green button", page)
+
+
+def test_the_are_you_human_box_is_his():
+    page = "[274] button 'Verify you are human'\n[5] check box \"I'm not a robot\"\n[6] link 'How captcha farms work, and why everybody who runs a web site in the world hates them so much'\n[7] button 'Verify'\n"
+    assert danger.human_check("click", {"id": 274}, page) and danger.human_check("click", {"id": 5}, page)
+    assert not danger.human_check("click", {"id": 6}, page) and not danger.human_check("click", {"id": 7}, page) and not danger.human_check("type", {"id": 5}, page)

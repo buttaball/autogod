@@ -1,0 +1,22 @@
+GNOME on Wayland. Open windows: gnome-control-center: Settings; ptyxis: Terminal; Opera GX: New tab - Opera
+Focused: gnome-control-center: Settings
+Its app: Settings
+-- in that window --
+[100] list item 'Wi-Fi'
+[101] list item 'Bluetooth'
+[102] list item 'Displays'
+[103] list item 'Sound' (selected)
+[104] list item 'Power'
+[105] list item 'Appearance'
+[106] list item 'Notifications'
+[107] list item 'Mouse & Touchpad'
+[108] list item 'System'
+[109] heading 'Output'
+[110] combo box "Output Device = 'Speakers'"
+[111] slider 'Output volume' = '70%'
+[112] button 'Test'
+[113] heading 'Input'
+[114] combo box "Input Device = 'Headset microphone'"
+[115] slider 'Input volume' = '45%'
+[116] switch 'Over-Amplification'
+[117] button 'Alert Sound'

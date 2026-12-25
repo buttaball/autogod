@@ -140,7 +140,7 @@ def stub_old_results(tail: list[dict]) -> tuple[list[dict], int, int]:
     compact in the middle of one long turn) is left exactly as it is. The model already acted on those results, the
     summary's ledger lists the files and commands, and the cut says how much went, so it can read a file again.
     Only done at compact time: the chat is read from the top after a compact anyway, so this costs no extra re-read,
-    and what stays is smaller for every turn until the next one (one chat compacted 18 times in a day, 2026-11-20)."""
+    and what stays is smaller for every turn until the next one (one chat compacted 18 times in a day)."""
     last = max((i for i, m in enumerate(tail) if _is_real_user_turn(m)), default=0)
     out, n, saved = list(tail), 0, 0
     for i in range(last):

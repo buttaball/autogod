@@ -25,12 +25,13 @@ ctrl+o opens every fold at once (the thinking-only ones too); press it again to 
 While a command is running and its card is open, its newest output lines stream into the card (marked `(still running)`); the full output replaces them when it ends.
 
 ## The live line
-The line at the bottom of the chat while it works, bare facts only: `✱ thinking  1m 5s  2.1k tokens  2nd in queue`.
-- `thinking` with a shine running across it, then the time so far.
+The line at the bottom of the chat while it works, bare facts only: `⣀⣤⣶⣿⣶⣤ thinking  1m 5s  2.1k tokens  2nd in queue`.
+- A moving brain wave, then what it is doing right now in plain words: `thinking`, `writing`, the running call's own reason (`running the tests`), `editing app.py`, `reading app.py`, `searching the web for ...`, `compacting`, `waiting for you`. Then the time so far.
 - `2.1k tokens`: tokens written this turn (thinking + answer), from the first token on.
-- `2nd in queue` (or `next in queue`, `loading your session from the SSD`): only while the request waits for a brain another session is using; gone once it answers.
-- When the turn is not moving, the last word says why: `paused for your game` (a full-screen game is up and this brain uses this PC's GPU; it resumes when the game closes), `brain busy` (another client is using it), `compacting`.
-Nothing else shows there: no machine name, no round or context numbers, no hint text.
+- `2nd in queue` (or `next in queue`, `loading your session from the SSD`): only while the request waits for a brain another session is using; gone once it answers. While the card reads a long prompt it shows `reading 42% · 8,400 of 20,000 tokens` instead.
+- When the turn is not moving, the last word says why: `paused for your game` (a full-screen game is up and this brain uses this PC's GPU; it resumes when the game closes), `brain busy` (another client is using it).
+- After 4 seconds a second row hangs under it: `└ Tip: ...`, one short way to drive the app, a different one each turn.
+Nothing else shows there: no machine name, no round or context numbers.
 
 ## The Done line
-A turn longer than 10 seconds ends with a line like `✻ Done 2m 5s · 14 steps · 38k tokens`: time, steps and tokens used. Stopped (esc) and Failed lines always show. A message you sent mid-turn shows `<YOUR NAME> · seen` when the model has picked it up (your bubbles carry config.yaml's `name`, YOU when none is set).
+A turn longer than 10 seconds ends with the wave gone flat and a line like `⣀⣀⣀⣀⣀⣀ Done 2m 5s · 14 steps · 38k tokens`: time, steps (from 2 up) and tokens used, plus the cost on a cloud model. Stopped (esc) and Failed lines always show. A stopped turn, or one that failed for any reason but a down brain, gets a CONTINUE line under it: a click on it sends "continue". A message you sent mid-turn shows `<YOUR NAME> · seen` when the model has picked it up (your bubbles carry config.yaml's `name`, YOU when none is set).

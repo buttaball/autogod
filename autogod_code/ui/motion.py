@@ -13,7 +13,7 @@ from collections.abc import Callable
 FPS = 20            # hard cap for every effect
 SPIN = "◐◓◑◒"
 PULSE = "●◉○◉"
-WAVE = "⣀⣤⣶⣿⣶⣤"     # the brain wave on the live line (Jack's pick, 2026-11-12: not Claude Code's star and shimmer)
+WAVE = "⣀⣤⣶⣿⣶⣤"     # the brain wave on the live line (pick: not Claude Code's star and shimmer)
 DOTS = 3            # the live marker: one of three dots lit, stepping along, beside whatever row is live right now
 
 
@@ -66,8 +66,8 @@ class Motion:
         self.lite_until = max(self.lite_until, time.monotonic() + secs)
 
     def hold(self, secs: float = 0.5) -> None:
-        """A key was typed: the backdrop holds still until secs after the last one, so the only repaint while he
-        types is the input line (a smoke frame repaints most of the screen and keys waited behind it)."""
+        """A key was typed: the backdrop holds still until secs after the last one, so the only repaint while they
+        type is the input line (a smoke frame repaints most of the screen and keys waited behind it)."""
         import time
         self.hold_until = time.monotonic() + secs
 

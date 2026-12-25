@@ -1,12 +1,12 @@
-"""n on the approval card opens a why box: his words go to the model with the no; empty or esc is a plain no; the
-clock holds while he types; [a] says what it really allows (Jack, 2026-11-18)."""
+"""n on the approval card opens a why box: their words go to the model with the no; empty or esc is a plain no; the
+clock holds while they type; [a] says what it really allows."""
 import asyncio
 
 from autogod_code import tools
 from autogod_code.policy import Policy
 from autogod_code.tools import Ask
 from autogod_code.ui import asks as asks_mod
-from autogod_code.ui.screens import ApproveScreen
+from autogod_code.ui.okay import Approval, show, up
 
 from test_ask_timeout import Bare
 
@@ -19,8 +19,9 @@ def ask_and(keys, monkeypatch, timeout=5):
         async with a.run_test() as pilot:
             task = asyncio.create_task(a.ask(Ask("bash", "RUN x", "x", "why")))
             await pilot.pause(0.1)
-            assert isinstance(a.screen, ApproveScreen)
-            assert "Allow this for the session" in str(a.screen.query_one("#always").label)
+            assert up(a) is not None
+            assert "don't ask about this again" in " ".join(r[1] for r in up(a).rows)
+            await pilot.pause(Approval.SETTLE)            # a key the moment it opens is typing, not an answer
             for k in keys:
                 if isinstance(k, float):
                     await pilot.pause(k)
@@ -41,8 +42,8 @@ def test_n_then_enter_or_esc_is_a_plain_no(monkeypatch):
 
 
 def test_the_clock_waits_while_he_types(monkeypatch):
-    # the box opens, he takes longer than the whole answer window, and his words still land
-    assert ask_and(["n", 0.8, "h", "i", "enter"], monkeypatch, timeout=0.3) == "no:hi"
+    # the box opens, they take longer than the whole answer window, and their words still land
+    assert ask_and(["n", 0.8, "h", "i", "enter"], monkeypatch, timeout=Approval.SETTLE + 0.4) == "no:hi"
 
 
 def test_the_model_gets_his_words(tmp_path, monkeypatch, run_immediate):

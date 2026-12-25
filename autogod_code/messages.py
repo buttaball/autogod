@@ -6,7 +6,7 @@ import re
 
 REVIEW_TAG = "[self-review]"
 GOD_TAG = "[god:"
-PING_TAG = "[ping]"     # something texted to his phone, filed into the Telegram chat (phone.py): not his words
+PING_TAG = "[ping]"     # something texted to their phone, filed into the Telegram chat (phone.py): not their words
 EVENT_TAG = "[jobs]"
 STAMP_LINE = re.compile(r"^\[[^\]\n]*\d{4}, \d{1,2}:\d{2} [AP]M\]\n")   # prompt.stamp(): "[Sat Nov 14, 2026, 4:32 PM]"
 WAKE_TEXT = (f"{EVENT_TAG} Something you started has ended (above). If it was a step in what the user asked, carry "
@@ -14,6 +14,9 @@ WAKE_TEXT = (f"{EVENT_TAG} Something you started has ended (above). If it was a 
 GO_TAG = "[go]"
 GO_TEXT = (f"{GO_TAG} Go: put the plan in the todo tool, then carry it out. Your plan is already made, so start "
            "the first step now. Update the todo list when a step finishes.")
+ONLY_SAID = re.compile(r"(?:(?:ok|okay|sure|alright|got it|yep)[,.!]? )*(?:now )?(?:typing|clicking|pressing|opening|searching|scrolling|filling|entering|"
+                       r"selecting|applying|closing|switching|playing|pausing|adding|turning|putting|submitting)\b", re.I)
+SAID_NUDGE = "[system] Nothing was done yet: you only said it. Do it now with your tools, or say plainly that you can't and why."
 EMPTY_NUDGE = ("[system] Your last reply came back empty or cut off. Keep going: make your next tool call, "
                "or give your answer.")
 WRAP_UP = "[round limit] You are out of tool rounds. In 3 lines: what is done, what is not, what to do next."  # old chats only
@@ -22,14 +25,14 @@ WRAP_UP = "[round limit] You are out of tool rounds. In 3 lines: what is done, w
 def _is_real_user_turn(m: dict) -> bool:
     if not isinstance(m, dict) or m.get("role") != "user":
         return False
-    c = STAMP_LINE.sub("", str(m.get("content") or "").strip(), count=1)   # his messages, mid-turn ones and job notes
+    c = STAMP_LINE.sub("", str(m.get("content") or "").strip(), count=1)   # their messages, mid-turn ones and job notes
     if not c:                                                             # all start with the time: the tag is after it
         return False
     while c.startswith(("[mode:", "[effort:", "[sent while you were working]")) and "\n\n" in c:   # [effort: is legacy
         c = c.split("\n\n", 1)[1].lstrip()
     if c.startswith((GO_TAG, REVIEW_TAG, EVENT_TAG, GOD_TAG, PING_TAG, "[system]", "[round limit]", "[Summary of the earlier conversation]")):
         return False
-    if c in (GO_TEXT, WAKE_TEXT, EMPTY_NUDGE, WRAP_UP):
+    if c in (GO_TEXT, WAKE_TEXT, EMPTY_NUDGE, SAID_NUDGE, WRAP_UP):
         return False
     return True
 

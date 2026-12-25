@@ -1,5 +1,5 @@
 """Edits show a real diff (changed lines only, numbered, true +N -M), and a write or edit that breaks a file's syntax
-says so in the result (Jack, 2026-11-18)."""
+says so in the result."""
 import asyncio
 from unittest.mock import AsyncMock
 
@@ -51,7 +51,7 @@ def test_grep_has_a_size_budget(tmp_path, monkeypatch, run_immediate):
         (tmp_path / f"f{i}.txt").write_text("\n".join(("hit " if j % 10 == 0 else "pad ") + "x" * 200 for j in range(300)),
                                             encoding="utf-8")
     r = asyncio.run(runner(tmp_path, monkeypatch).t_grep("hit", ".", context=20))
-    assert r.ok and len(r.text) < tools.OUT_CHARS + 600
-    assert "[cut at 30,000 characters" in r.text and "names: true" in r.text
+    assert r.ok and len(r.text) < tools.GREP_CHARS + 1500
+    assert f"[cut at {tools.GREP_CHARS:,} characters" in r.text and "names: true" in r.text
     r = asyncio.run(runner(tmp_path, monkeypatch).t_grep("hit", "f0.txt"))
     assert "[cut at" not in r.text

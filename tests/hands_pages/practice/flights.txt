@@ -1,0 +1,41 @@
+GNOME on Wayland. Open windows: Opera GX: Seattle to Denver - SkyScout - Opera; ptyxis: Terminal; Spotify: Spotify
+Focused: Opera GX: Seattle to Denver - SkyScout - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'Seattle to Denver - SkyScout' (selected)
+[10] button 'New tab'
+[11] button 'Search tabs'
+[12] button 'Back'
+[13] button 'Forward' (disabled)
+[14] button 'Reload'
+[15] entry "Address bar = ''"
+[16] entry "Address field = 'https://skyscout.example.com/results'"
+[17] button 'Add to bookmarks'
+[18] button 'Downloads'
+    (the web page starts here)
+[100] link 'SkyScout'
+[101] entry "From = 'Seattle (SEA)'"
+[102] entry "To = 'Denver (DEN)'"
+[103] entry "Depart = 'Fri, Mar 12'"
+[104] entry "Return = 'Tue, Mar 16'"
+[105] combo box "Travelers = '1 adult'"
+[106] button 'Search'
+[107] page tab 'Best' (selected)
+[108] page tab 'Cheapest'
+[109] page tab 'Fastest'
+[110] check box 'Nonstop only'
+[111] check box 'Carry-on included'
+    Delta  6:15 AM to 7:55 AM  Nonstop
+    $228
+[112] button 'Select'
+    Frontier  9:40 AM to 11:30 AM  Nonstop
+    $139
+[113] button 'Select'
+    United  1:05 PM to 4:50 PM  1 stop in Chicago
+    $187
+[114] button 'Select'
+    Southwest  7:30 PM to 9:10 PM  Nonstop
+    $204
+[115] button 'Select'
+[116] button 'Show more flights'
+[117] button 'Track prices'

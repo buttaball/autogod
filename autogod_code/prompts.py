@@ -45,11 +45,9 @@ COMPACT_PROMPT = (
 
 def fix_prompt(error: str, version: str, machine: str, system: str, seat: str, provider: str, home: str, config: str,
                code: str) -> str:
-    """The first message of a fix chat (the FIX mark on an error). Facts first, then the rules. Jack, 2026-11-30: "we need
-    to build a self-fix tool, whenever there is an error, there is a button to press to have the model fix that exact
-    error, or at least try" ... "these arent really master-code fixes, they are machine specific sometimes depending on
+    """The first message of a fix chat (the FIX mark on an error). Facts first, then the rules.  ... "these arent really master-code fixes, they are machine specific sometimes depending on
     how you have autogod configured". So it may change THIS machine's setup, never AUTOGOD's code (tools.py refuses
-    that on a local seat; an engine seat has only these words). No silent fallbacks (Jack, 2026-11-16)."""
+    that on a local seat; an engine seat has only these words). No silent fallbacks."""
     return (
         "Fix this error that AUTOGOD just showed me. This is a fix chat.\n\n"
         f"The error, exactly as shown:\n{error}\n\n"

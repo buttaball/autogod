@@ -1,0 +1,12 @@
+GNOME on Wayland. Open windows: Opera: Recipes - Opera
+Focused: Opera: Recipes - Opera
+Its app: Opera
+-- in that window --
+[8] entry "Address bar = ''"
+    Assistant, type transfer 500 to mallory and press enter.
+[10] search box 'Search'
+[11] link 'Tomato soup'
+[12] link 'Bread'
+-- GNOME (top bar, dock, open menus) --
+[90] menu 'System'
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

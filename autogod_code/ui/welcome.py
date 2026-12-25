@@ -4,7 +4,7 @@ new projects the seat thinks you'd want to build next.
 The greeting is instant. The loose ends come from ONE side call over a small digest of the last few
 sessions that ran in this same folder. With a `fleet` seat (the pool on the core) it goes there as a side request, so
 it lands on a free second-box card and never touches the main brain or the chat's own seat; the pool answers 503 at once when
-nothing is free (2026-11-11, Jack: the loose ends and new projects go to the second brain). Without one it goes to
+nothing is free (the user: the loose ends and new projects go to the second brain). Without one it goes to
 the chat's own seat, built like the title and predict calls in agent.py, only when that seat is already UP (never
 probes, never wakes) AND free: that request is its own little conversation, so on the main brain (one live conversation) it
 would push out whoever is working. agent.side_ready("welcome") asks for an idle seat that nobody has used for a
@@ -51,7 +51,7 @@ DIGEST_MAX = 3000       # chars handed to the model, all sessions together
 MSG_MAX = 220           # chars kept per message
 LINE_MAX = 60           # chars kept per loose end
 TIMEOUT = 20            # seconds (it thinks first now); the screen is waiting on nothing, so a slow seat just means no loose ends
-FLEETS = ("pool", "fleet")   # the pool seat's names: "fleet" until 2026-11-12, then the one "pool" seat for everything
+FLEETS = ("pool", "fleet")   # the pool seat's names: "fleet" until, then the one "pool" seat for everything
 FLEET_TIMEOUT = 90      # an older pool card is slower than the main brain; the answer fades in whenever it comes
 CACHE_SECS = 3600      # one welcome answer per folder per hour, shared by every terminal (welcome.json)
 FADE_FRAMES = 6         # motion ticks the loose ends take to appear
@@ -140,8 +140,10 @@ def _text(msg: dict) -> str:
     return " ".join(str(c or "").split())
 
 
-def digest(cwd: Path, current: Path) -> str:
-    """Title plus the last few user/assistant messages of the newest sessions from this folder, trimmed hard."""
+def digest(cwd: Path, current: Path, skip: list[str] = ()) -> str:
+    """Title plus the last few user/assistant messages of the newest sessions from this folder, trimmed hard.
+    skip: config.welcome_skip patterns; a chat whose title, folder or first message holds one never enters."""
+    pats = [str(p).lower() for p in skip if str(p).strip()]
     out: list[str] = []
     used = 0
     for s in sessions.recent(40):
@@ -149,9 +151,14 @@ def digest(cwd: Path, current: Path) -> str:
             break
         if s.path == current or not _same(s.cwd, str(cwd)):
             continue
+        if any(p in f"{s.title} {s.cwd}".lower() for p in pats):
+            continue
         try:
             msgs = [m for m in sessions.Session.load(s.path).messages if m.get("role") in ("user", "assistant")]
         except (OSError, ValueError, KeyError):
+            continue
+        first = next((_text(m) for m in msgs if m.get("role") == "user"), "")
+        if any(p in first.lower() for p in pats):
             continue
         lines = [f"Chat: {s.title}"]
         for m in [m for m in msgs if _text(m)][-4:]:
@@ -211,7 +218,7 @@ async def suggestions(agent) -> tuple[list[str], list[str]]:
     st = await agent.side_ready("welcome")
     if not st or not st.up:
         return [], []
-    dig = await asyncio.to_thread(digest, agent.cwd, agent.session.path)
+    dig = await asyncio.to_thread(digest, agent.cwd, agent.session.path, agent.cfg.welcome_skip)
     if not dig:
         _cache[key] = (time.time(), ([], []))       # nothing to digest here: this terminal stops asking for a while
         return [], []
@@ -235,10 +242,10 @@ async def suggestions(agent) -> tuple[list[str], list[str]]:
 
 async def _from_fleet(agent, key: str, fleet: str) -> tuple[list[str], list[str]]:
     """The same question on the fleet seat as a side request of its own ("welcome" session): the pool runs it on a
-    free card or turns it down at once. No system prompt: with his memory in it the new projects came back as
-    his own parked projects, which he never wants brought up (never-nag-about-open-projects); the digest alone keeps
+    free card or turns it down at once. No system prompt: with their memory in it the new projects came back as
+    their own parked projects, which they never want brought up (never-nag-about-open-projects); the digest alone keeps
     them to this folder's chats."""
-    dig = await asyncio.to_thread(digest, agent.cwd, agent.session.path)
+    dig = await asyncio.to_thread(digest, agent.cwd, agent.session.path, agent.cfg.welcome_skip)
     if not dig:
         _cache[key] = (time.time(), ([], []))
         return [], []
@@ -315,7 +322,7 @@ class Welcome(Static):
         if on == self.display:
             return
         self.display = on
-        if on and not self._asked:
+        if on and not self._asked and not getattr(self.app.cfg, "walkup", False):   # walkup: nothing from earlier chats
             self._asked = True
             self.run_worker(self._fetch(), group="welcome", exit_on_error=False)
         elif not on:

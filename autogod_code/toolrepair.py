@@ -132,6 +132,33 @@ def text_calls(text: str, schemas: list[dict]) -> tuple[str, list[dict]]:
     return out.strip() if found else text, [c for _, c in found]
 
 
+def fill_thoughts(messages: list[dict]) -> list[dict]:
+    """The history as a local model reads it: a step it took without thinking carries its own stated reason there. The
+    chat template writes such a step as an empty <think></think>, and Qwen4 copies that: on atlas 18 of 55 next steps had
+    no thinking after four empty ones in a row, 0 of 51 with the reason in (xhigh effort did not stop it). Rare
+    in real jobs, 1 step in 29 without this and 1 in 39 with it: this only stops one skip from becoming a run of them.
+    The same words every time, so the card's cache holds; the saved chat is not changed."""
+    out = []
+    for m in messages:
+        calls = m.get("tool_calls") if m.get("role") == "assistant" else None
+        if calls and not str(m.get("reasoning_content") or m.get("reasoning") or "").strip():
+            why = []
+            for c in calls:
+                f = c.get("function") or {}
+                try:
+                    a = json.loads(f.get("arguments") or "{}")
+                except ValueError:
+                    a = None
+                a = a if isinstance(a, dict) else {}
+                w = " ".join(str(a.get("why") or a.get("description") or "").split())
+                if w and w not in why:
+                    why.append(w)
+            said = str(m.get("content") or "").strip().split("\n")[0] if isinstance(m.get("content"), str) else ""
+            m = {**m, "reasoning_content": " ".join(why) or said or f"Next: {(calls[0].get('function') or {}).get('name', 'a tool')}."}
+        out.append(m)
+    return out
+
+
 def fill_orphans(messages: list[dict]) -> list[dict]:
     """A copy of the history where every assistant tool_call id has a tool result (a placeholder when the call was
     interrupted) and a repeated result for one id in the same round is dropped (the first stays). Servers answer 400

@@ -1,5 +1,5 @@
 """/help <topic> opens a page of the manual for the user, the same text the model reads; /guides lists every kind
-(Jack, 2026-11-18)."""
+."""
 from autogod_code import guides, learn
 
 

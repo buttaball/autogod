@@ -1,0 +1,27 @@
+GNOME on Wayland. Open windows: Opera GX: Lemon Pasta Recipe - Opera; ptyxis: Terminal
+Focused: Opera GX: Lemon Pasta Recipe - Opera
+Its app: Opera GX
+-- in that window --
+[100] page tab 'Lemon Pasta Recipe' (selected)
+[101] page tab 'Trail Map - Cedar Ridge'
+[102] page tab 'Inbox - Mail'
+[103] page tab 'Bike Repair Forum'
+[104] button 'New tab'
+[105] button 'Search tabs'
+[106] button 'Back'
+[107] button 'Forward' (disabled)
+[108] button 'Reload'
+[109] entry "Address bar = ''"
+[110] entry "Address field = 'https://recipes.example.com/lemon-pasta'"
+[111] button 'Add to bookmarks'
+[112] button 'Downloads'
+[113] heading 'Lemon Pasta'
+    Ready in 20 minutes. Serves 4.
+[114] link 'Jump to recipe'
+[115] button 'Print'
+[116] button 'Save recipe'
+[117] heading 'Ingredients'
+    spaghetti, lemons, parmesan, butter, black pepper
+[118] heading 'Method'
+    Boil the pasta. Zest the lemons while it cooks.
+[119] link 'Next recipe: Garlic Bread'

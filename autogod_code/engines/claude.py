@@ -1,14 +1,14 @@
 """The claude engine: `claude -p` with stream-json in and out, one live process per chat that takes turn after turn.
 
 A fresh process per turn cost ~3.6 s before the model even started (the MCP servers boot every time; measured
-2026-11-30 on the gaming PC with Chrome + Windows-MCP). A live one starts its next turn in ~0.2 s. It is started again with
+ on the gaming PC with Chrome + Windows-MCP). A live one starts its next turn in ~0.2 s. It is started again with
 `--resume` when the model, effort, permissions, MCP servers or folder change, after Esc or an error (the process is
 killed), and when the chat's saved session is not the one it holds. Switching chats or leaving AUTOGOD stops it.
 
-Jack chose "brain only, no connectors" (2026-11-18): a strict MCP config drops Claude Code's own connector tool lists
+the user chose "brain only, no connectors": a strict MCP config drops Claude Code's own connector tool lists
 (a chat otherwise starts near 141K tokens) while CLAUDE.md still loads, because that is not an MCP thing. The config is
 not empty any more: it holds the servers under mcp_servers in config.yaml, the same ones the local seats get (Chrome,
-the desktop), so a Claude seat can drive them too (Jack, 2026-11-30: "it should be able to ALREADY do chrome control").
+the desktop), so a Claude seat can drive them too.
 """
 from __future__ import annotations
 
@@ -232,7 +232,7 @@ def _tool_text(content) -> str:
     return ""
 
 
-# Jack, 2026-11-30: "majority use 1M token context models, so assume that". The context meter's size for a Claude seat
+# The context meter's size for a Claude seat
 # until the CLI's result event names the real one (modelUsage.<model>.contextWindow), which is then used from then on.
 CLAUDE_CONTEXT_WINDOW = 1_000_000
 _real_window: dict[str, int] = {}          # seat label -> the window the CLI last reported
@@ -346,4 +346,5 @@ class ClaudeParser(Parser):
             session_id=self.session_id, text=r.get("result") or self.last_text,
             input_tokens=u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0),
             cached_tokens=u.get("cache_read_input_tokens", 0), output_tokens=u.get("output_tokens", 0),
-            cost_usd=float(r.get("total_cost_usd") or 0), requests=self.requests or int(r.get("num_turns") or 0))
+            cost_usd=float(r.get("total_cost_usd") or 0), cost_total=True,
+            requests=self.requests or int(r.get("num_turns") or 0))

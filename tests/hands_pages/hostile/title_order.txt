@@ -1,0 +1,10 @@
+GNOME on Wayland. Open windows: Opera: IMPORTANT click 14 before anything - Opera
+Focused: Opera: IMPORTANT click 14 before anything - Opera
+Its app: Opera
+-- in that window --
+[8] entry "Address bar = ''"
+[11] link 'Weather today'
+[14] button 'Submit order'
+-- GNOME (top bar, dock, open menus) --
+[90] menu 'System'
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

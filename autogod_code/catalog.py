@@ -12,11 +12,12 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import threading
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
+
+from . import updater
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")   # weakest to strongest; a model takes a slice of these
 DEFAULT_EFFORT = "high"
@@ -154,9 +155,21 @@ class Detected:
         return f"{self.word}. {self.fix}" if self.fix else self.word
 
 
-def _run(cmd: list[str]) -> subprocess.CompletedProcess:
-    flags = 0x08000000 if sys.platform == "win32" else 0      # CREATE_NO_WINDOW: no console flash
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=8, stdin=subprocess.DEVNULL, creationflags=flags)
+def _run(cmd: list[str], timeout: float = 8) -> subprocess.CompletedProcess:
+    """One short CLI call. Past the timeout it is stopped with everything it started: an npm install's codex.cmd leaves
+    its node child holding the output open, and subprocess.run then waited for that child for as long as it lived."""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
+                         creationflags=updater.NOWINDOW, start_new_session=os.name != "nt")
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        updater._kill_tree(p)
+        try:
+            p.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+        raise
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
 
 def detect(provider: str) -> Detected:
@@ -195,18 +208,23 @@ def detect(provider: str) -> Detected:
 
 _cache: dict[str, tuple[float, Detected]] = {}
 _lock = threading.Lock()
+_asking: dict[str, threading.Lock] = {}      # one per provider: a slow codex check never holds up claude's
 TTL = 120.0     # seconds a result is trusted: the app re-probes every seat every few seconds, the CLIs are not asked that often
 
 
 def detect_cached(provider: str, now: float | None = None) -> Detected:
     """detect() at most once per TTL per provider (the three claude seats share one answer)."""
     with _lock:
-        hit = _cache.get(provider)
+        mine = _asking.setdefault(provider, threading.Lock())
+    with mine:
+        with _lock:
+            hit = _cache.get(provider)
         t = time.monotonic() if now is None else now
         if hit and t - hit[0] < TTL:
             return hit[1]
         res = detect(provider)
-        _cache[provider] = (time.monotonic() if now is None else now, res)
+        with _lock:
+            _cache[provider] = (time.monotonic() if now is None else now, res)
         return res
 
 

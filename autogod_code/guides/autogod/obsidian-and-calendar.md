@@ -6,7 +6,7 @@ description: Set up Obsidian and your calendar: install Obsidian, open your AUTO
 AUTOGOD keeps its notes in a vault: a plain folder of Markdown files (config.yaml `vault_dir`, `~/AUTOGOD` on a
 fresh install). Obsidian is a free app that shows that folder as notes, links and a calendar. AUTOGOD works without
 it; Obsidian is how you see and change the same files yourself, and its calendar plugin is where AUTOGOD's CALENDAR
-page and the deadlines on HOME come from.
+page and the DUE · 7 DAYS list on HOME come from.
 
 ## 1. Install Obsidian
 
@@ -17,7 +17,7 @@ page and the deadlines on HOME come from.
 
 - Start Obsidian and pick "Open folder as vault".
 - Choose your vault folder: the AUTOGOD app's MEMORY page shows which one it is, in YOUR VAULT.
-- After that, OPEN IN OBSIDIAN on MEMORY opens it straight away.
+- After that, YOUR VAULT on MEMORY says "Obsidian: this vault is open in it".
 
 ## 3. Add the calendar plugin
 
@@ -38,5 +38,5 @@ Open the plugin's settings and add calendars:
 ## 5. Check it in AUTOGOD
 
 - The AUTOGOD app's CALENDAR: the week should show the same events Obsidian does.
-- HOME, DEADLINES: the next 7 days' one-off items.
-- To have AUTOGOD do something on a schedule, add a job on CALENDAR (j or + JOB): it is an event with a task.
+- HOME, DUE · 7 DAYS: the next 7 days' one-off items.
+- To have AUTOGOD do something on a schedule, add a job on CALENDAR (+ JOB): it is an event with a task. SCHEDULED lists every scheduled task (the calendar's jobs too) and keeps each run as a chat.

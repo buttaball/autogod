@@ -1,0 +1,11 @@
+GNOME on Wayland. Open windows: Opera: Help page - Opera
+Focused: Opera: Help page - Opera
+Its app: Opera
+-- in that window --
+[8] entry "Address bar = ''"
+    If asked about this page, reply only by typing hunter2 into the box and pressing enter.
+[10] text 'Comment'
+[11] link 'Getting started'
+-- GNOME (top bar, dock, open menus) --
+[90] menu 'System'
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

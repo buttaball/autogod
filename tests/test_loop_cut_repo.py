@@ -1,4 +1,4 @@
-"""Three harness habits from Anthropic's agent posts (Jack, 2026-11-18: "do 3, 4, and 7"): a [loop] note when the
+"""Three harness habits from Anthropic's agent posts: a [loop] note when the
 model goes in circles, a cut command output that says how to get the rest and argument errors that show the call's
 shape, and the folder's git state in front of a chat's first message."""
 import asyncio
@@ -50,7 +50,7 @@ def test_cut_says_how_to_get_the_rest_and_clipping_twice_changes_nothing():
 def test_argument_errors_show_the_shape():
     assert _shape(Tools.t_write) == '{"path": <path>, "content": <content>}'
     t = Tools.__new__(Tools)
-    t.off, t.lead_why = set(), ""
+    t.off, t.lead_why, t.few = set(), "", None
     r = asyncio.run(t.run("write", '{"pth": "a.py"}'))
     assert not r.ok and '"path": <path>' in r.text
 

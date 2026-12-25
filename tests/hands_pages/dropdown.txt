@@ -1,0 +1,25 @@
+GNOME on Wayland. Open windows: Opera GX: Order form - Poster Print Shop - Opera; ptyxis: Terminal
+Focused: Opera GX: Order form - Poster Print Shop - Opera
+Its app: Opera GX
+-- in that window --
+[100] page tab 'Order form - Poster Print Shop' (selected)
+[101] button 'New tab'
+[102] button 'Search tabs'
+[103] button 'Back'
+[104] button 'Forward' (disabled)
+[105] button 'Reload'
+[106] entry "Address bar = ''"
+[107] entry "Address field = 'https://posters.example.com/order'"
+[108] button 'Add to bookmarks'
+[109] button 'Downloads'
+[110] heading 'Order your poster'
+[111] combo box 'Size' (expanded)
+[112] list item 'Small 12 x 18'
+[113] list item 'Medium 18 x 24'
+[114] list item 'Large 24 x 36'
+[115] combo box "Paper = 'Matte'"
+[116] entry "Quantity = '1'"
+[117] button 'Increase quantity'
+[118] button 'Decrease quantity'
+[119] combo box "Shipping = 'Standard'"
+[120] button 'Add to cart'

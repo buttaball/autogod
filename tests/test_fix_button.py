@@ -1,5 +1,5 @@
 """The FIX button (v1.124.0): the first message of a fix chat, and the hard block that keeps a fix chat's write and edit
-tools out of AUTOGOD's own code. Jack, 2026-11-30: the fixer changes THAT machine's setup, never AUTOGOD's code."""
+tools out of AUTOGOD's own code. the fixer changes THAT machine's setup, never AUTOGOD's code."""
 import asyncio
 from pathlib import Path
 

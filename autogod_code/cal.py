@@ -17,6 +17,7 @@ could not read instead of quietly showing less.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -107,14 +108,18 @@ def week(vault: Path, monday: date) -> Week:
 # -- local event notes ----------------------------------------------------------------------------------------------
 def _front(p: Path) -> dict | None:
     """The note's front matter, or None when it has none (a plain note in the folder, not an event)."""
-    text = p.read_text(encoding="utf-8")
-    if not text.startswith("---"):
+    parts = _split(p.read_text(encoding="utf-8"))
+    if parts is None:
         return None
-    parts = text.split("---", 2)
-    if len(parts) < 3:
-        return None
-    d = yaml.safe_load(parts[1])
+    d = yaml.safe_load(parts[0])
     return d if isinstance(d, dict) else None
+
+
+def _split(text: str) -> tuple[str, str] | None:
+    """(front matter, the rest) of a note, or None. The dashes that end it are a line of their own: a `---` inside a
+    title or a task used to cut the header there, and a paused job came back on without its folder."""
+    m = re.match(r"---[ \t]*\r?\n(.*?)^---[ \t]*(?=\r?\n|\Z)", text, re.S | re.M)
+    return (m[1], text[m.end():]) if m else None
 
 
 def _day(v) -> date:
@@ -194,17 +199,24 @@ def _when(key: str, value: str) -> tuple[date, time | None]:
     return dt.date(), dt.time()
 
 
+def _on(prop: tuple[str, str] | None, first: date, d: date) -> time | None:
+    """The local clock time a UTC start or end has on day d of its series. The series keeps its UTC time, so ours moves
+    an hour when the clocks change. None when it is not a UTC time (or lands on another day: the first one is kept)."""
+    if not prop or not prop[1].strip().endswith("Z") or len(prop[1].strip()) == 8:
+        return None
+    dt = datetime.strptime(prop[1].strip()[:15], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+    got = (dt + timedelta(days=(d - first).days)).astimezone()
+    return got.time().replace(tzinfo=None) if got.date() == d else None
+
+
 def _ical(p: Path, name: str, lo: date, hi: date, problems: list[str]) -> list[Event]:
-    out = []
+    evs: list[dict] = []
     ev: dict | None = None
     for ln in _lines(p.read_text(encoding="utf-8")):
         if ln == "BEGIN:VEVENT":
             ev = {}
         elif ln == "END:VEVENT" and ev is not None:
-            try:
-                out += _expand(ev, name, lo, hi)
-            except (ValueError, KeyError) as e:
-                problems.append(f"{name}: '{ev.get('SUMMARY', '?')}': {e}")
+            evs.append(ev)
             ev = None
         elif ev is not None and ":" in ln:
             key, _, value = ln.partition(":")
@@ -212,7 +224,23 @@ def _ical(p: Path, name: str, lo: date, hi: date, problems: list[str]) -> list[E
             if base == "EXDATE":
                 ev.setdefault("EXDATE", []).extend((key, x) for x in value.split(","))
             else:
-                ev[base] = (key, value) if base in ("DTSTART", "DTEND") else value
+                ev[base] = (key, value) if base in ("DTSTART", "DTEND", "RECURRENCE-ID") else value
+    # One moved or cancelled day of a repeating event is a VEVENT of its own, with the series' UID and the day it
+    # replaces (RECURRENCE-ID): that day leaves the series, and a cancelled one is not shown at all.
+    moved: dict[str, list] = {}
+    for e in evs:
+        if "RECURRENCE-ID" in e and e.get("UID"):
+            moved.setdefault(e["UID"], []).append(e["RECURRENCE-ID"])
+    out: list[Event] = []
+    for e in evs:
+        if e.get("STATUS", "").strip().upper() == "CANCELLED":
+            continue
+        if "RRULE" in e and "RECURRENCE-ID" not in e:
+            e.setdefault("EXDATE", []).extend(moved.get(e.get("UID", ""), []))
+        try:
+            out += _expand(e, name, lo, hi)
+        except (ValueError, KeyError) as err:
+            problems.append(f"{name}: '{e.get('SUMMARY', '?')}': {err}")
     return out
 
 
@@ -255,7 +283,8 @@ def _expand(ev: dict, name: str, lo: date, hi: date) -> list[Event]:
                 return out
             n += 1
             if lo <= d <= hi and d not in skip:
-                out.append(Event(title, d, st, en, d + timedelta(days=span), name, recurring=True))
+                at, to = _on(ev["DTSTART"], day, d) or st, _on(ev.get("DTEND"), eday, d + timedelta(days=span)) or en
+                out.append(Event(title, d, at, to, d + timedelta(days=span), name, recurring=True))
         w += 1
     return out
 
@@ -342,11 +371,11 @@ def write(vault: Path, dr: Draft) -> Path:
     else:
         path = dr.path
         text = path.read_text(encoding="utf-8")
-        parts = text.split("---", 2) if text.startswith("---") else None
-        if not parts or len(parts) < 3:
+        parts = _split(text)
+        if parts is None:
             raise ValueError(f"{path.name} has no front matter to change")
-        front = yaml.safe_load(parts[1]) or {}
-        body = parts[2]
+        front = yaml.safe_load(parts[0]) or {}
+        body = parts[1]
     for k in ("date", "endDate", "daysOfWeek", "startRecur", "endRecur", "startTime", "endTime",
               "autogod", "autogod_cwd", "autogod_on"):
         front.pop(k, None)

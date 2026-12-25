@@ -1,5 +1,5 @@
 """The system prompt is built once per chat. Built per request, a memory line accepted mid-chat, a guide the review just
-saved or a guide that synced in changed message 0 and the card read the whole chat again (prefix.log 2026-11-20
+saved or a guide that synced in changed message 0 and the card read the whole chat again (prefix.log 
 4:20 PM: first_change=0, +187 characters). A new chat, a resumed chat and a compact pick the changes up."""
 import asyncio
 from unittest.mock import Mock
@@ -18,7 +18,8 @@ def _agent(tmp_path):
 
 
 def _sys(a):
-    return a.payload([{"role": "user", "content": "hi"}], "m")["messages"][0]["content"]
+    m = a.payload([{"role": "user", "content": "hi"}], "m")["messages"]
+    return m[0]["content"] + "\n\n" + m[1]["content"]    # the fixed part, then where it runs
 
 
 def test_memory_and_project_file_changes_wait_for_the_next_chat(tmp_path):
@@ -75,5 +76,5 @@ def test_a_real_change_of_what_it_is_made_from_rebuilds_it(tmp_path):
     first = _sys(a)
     other = tmp_path / "elsewhere"
     other.mkdir()
-    a.cwd = other                                # he moved to another folder: the prompt names it
+    a.cwd = other                                # they moved to another folder: the prompt names it
     assert _sys(a) != first and str(other) in _sys(a)

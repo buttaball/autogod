@@ -133,6 +133,7 @@ async def run_plain(incognito: bool = False) -> int:
     st = await client.probe(agent.seat)
     print(f"{ACC}AUTOGOD{RST} · {agent.seat.label} · {st.status} · {Path.cwd()}" + (" · INCOGNITO" if incognito else ""))
     print(f"{DIM}ctrl+c interrupts a turn; ctrl+c at the prompt or /quit exits{RST}")
+    window = asyncio.ensure_future(agent.check_window())   # a too-small window is said now, not after the first message
     import signal
     loop = asyncio.get_running_loop()
     current: list = [None]
@@ -167,6 +168,7 @@ async def run_plain(incognito: bool = False) -> int:
             if line == "/compact":
                 print(await agent.compact())
                 continue
+            agent.tools.mark_here()
             task = current[0] = asyncio.ensure_future(agent.turn(line))
             try:
                 await task
@@ -183,6 +185,7 @@ async def run_plain(incognito: bool = False) -> int:
                       f"read {s.read_tps:.0f} tok/s · write {s.write_tps:.1f} tok/s"
                       + "".join(f" · {x}" for x in (s.cost_text, s.plan) if x) + RST)
     finally:
+        window.cancel()
         if agent.incognito:
             sent = agent.forget_incognito()
             if sent:

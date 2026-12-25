@@ -1,8 +1,6 @@
 """The fleet for a Claude seat: AUTOGOD's own agent tool, served to the `claude` CLI as an MCP server on 127.0.0.1.
 
-A Claude seat runs the real CLI with its own tools, so it never had the agent tool the local seats use (Jack,
-2026-12-07: "we already have a fucking subagent feature i just need claude to be able to use it too, to orchestrate
-my local and anthropic, openai models"). One small HTTP server per chat (per Agent), started on its first Claude turn
+A Claude seat runs the real CLI with its own tools, so it never had the agent tool the local seats use. One small HTTP server per chat (per Agent), started on its first Claude turn
 and kept while AUTOGOD runs. The path holds a random token, so another program on the machine can't drive it.
 The tools call the chat's own Agents, so an agent started here is the same as one the local brain starts: the tray,
 /agents, the one fleet ping, the [jobs] note that wakes the chat when it ends.

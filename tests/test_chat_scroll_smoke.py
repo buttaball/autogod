@@ -18,7 +18,7 @@ class Row(wallpaper.SmokeLines, Widget):
 
 
 def test_scrolling_the_chat_redraws_the_smoke_in_its_messages(tmp_path, monkeypatch):
-    """The smoke stays put on the screen and holds still while he scrolls, so the messages that slid under it must
+    """The smoke stays put on the screen and holds still while they scroll, so the messages that slid under it must
     redraw right away, or they carry the smoke from where they were until the next smoke frame."""
     (tmp_path / "config.yaml").write_text(
         'default_seat: a\nseats:\n  a:\n    label: "V100 Strata"\n    url: "http://127.0.0.1:9/v1"\neffects: lite\n')
@@ -42,7 +42,7 @@ def test_scrolling_the_chat_redraws_the_smoke_in_its_messages(tmp_path, monkeypa
                 if not smoke._pending:                # inside the measurement below and reads as an idle redraw
                     break
             await pilot.pause(1.0)
-            app.motion.hold(30)                       # the smoke holds still, as it does while he scrolls
+            app.motion.hold(30)                       # the smoke holds still, as it does while they scroll
             await pilot.pause(0.3)
             drawn.clear()
             await pilot.pause(0.3)
@@ -97,6 +97,6 @@ def test_scrolling_leaves_the_rows_far_off_screen_alone(tmp_path, monkeypatch):
             return set(asked), on_screen, height, rows
 
     asked_rows, on_screen, height, rows = asyncio.run(run())
-    assert on_screen <= asked_rows                    # everything he can see was redrawn
+    assert on_screen <= asked_rows                    # everything they can see was redrawn
     assert len(asked_rows) <= height // 3 + 6         # and little else: not the 120 rows of the chat
     assert rows[0] not in asked_rows and rows[-1] not in asked_rows

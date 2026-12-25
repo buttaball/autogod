@@ -1,10 +1,10 @@
-"""Telegram pings to Jack's phone: a plan starting, a long turn finishing (or failing), AUTOGOD waiting on him, and a
-call repeated over and over (it never stops anything; Jack spots loops himself, this only tells him).
+"""Telegram pings to the user's phone: a plan starting, a long turn finishing (or failing), AUTOGOD waiting on them, and a
+call repeated over and over (it never stops anything; the user spots loops themselves, this only tells them).
 
-The texts come from AUTOGOD's own bot, never the Claude Code one (Jack, 2026-11-11: Claude-labelled texts from
-AUTOGOD, the second time): they go to the core's POST /text on the server (core.url), which sends them to his
+The texts come from AUTOGOD's own bot, never the Claude Code one (Claude-labelled texts from
+AUTOGOD, the second time): they go to the core's POST /text on the server (core.url), which sends them to their
 chat only. The core's token is read from core.token_file (default ~/.config/autogod/core.token) at send time, and
-never shown or logged. No token: pings are off, silently. What needs him (done, failed, waiting on him) is marked
+never shown or logged. No token: pings are off, silently. What needs them (done, failed, waiting on them) is marked
 loud and what is only news (a plan, a possible loop) silent: silent ones go with "silent": true, which the core hands to Telegram as disable_notification; a request
 without the flag is loud, as before. A
 send never raises and never blocks a turn.

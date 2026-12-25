@@ -1,5 +1,4 @@
-"""AUTOGOD's look for Windows-MCP, the desktop tools (Jack, 2026-11-30: "AI is controlling your desktop" >
-"AUTOGOD IS CONTROLLING YOUR PC"). Runs inside windows-mcp's own environment, not AUTOGOD's:
+"""AUTOGOD's look for Windows-MCP, the desktop tools. Runs inside windows-mcp's own environment, not AUTOGOD's:
 
     uv run --no-project --python 3.14 --with windows-mcp==0.9.0 python <this file> serve
 

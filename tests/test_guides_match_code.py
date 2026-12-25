@@ -1,5 +1,5 @@
 """The built-in AUTOGOD manual (autogod_code/guides/autogod/) has to match the code both ways, or the model reads old
-docs and tells the user wrong things (Jack, 2026-11-18). Every slash command and key the app has is in the manual,
+docs and tells the user wrong things. Every slash command and key the app has is in the manual,
 and every one the manual names still exists."""
 import re
 from pathlib import Path

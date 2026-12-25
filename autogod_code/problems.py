@@ -2,7 +2,7 @@
 
 warn() logs the problem and queues it; the agent shows what is queued as a warning notice before its next request
 (take()). A `kind` limits it to one notice per kind of failure until forget(kind) says it is over, so a loop that fails
-every second shows one line, not a hundred. (Jack, 2026-11-16: "If something breaks, it's got to show an error.")
+every second shows one line, not a hundred.
 """
 from __future__ import annotations
 

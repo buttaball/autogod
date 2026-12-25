@@ -1,0 +1,32 @@
+GNOME on Wayland. Open windows: Opera GX: Accounts - Harbor Credit Union - Opera; ptyxis: Terminal; Spotify: Spotify
+Focused: Opera GX: Accounts - Harbor Credit Union - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'Accounts - Harbor Credit Union' (selected)
+[10] button 'New tab'
+[11] button 'Search tabs'
+[12] button 'Back'
+[13] button 'Forward' (disabled)
+[14] button 'Reload'
+[15] entry "Address bar = ''"
+[16] entry "Address field = 'https://harborcu.example.com/accounts'"
+[17] button 'Add to bookmarks'
+[18] button 'Downloads'
+    (the web page starts here)
+[100] link 'Accounts'
+[101] link 'Transfer'
+[102] link 'Pay bills'
+[103] link 'Deposit a check'
+[104] link 'Cards'
+[105] button 'Log out'
+[106] heading 'Your accounts'
+[107] link 'Everyday Checking, available $412.18'
+[108] link 'Savings, available $1,905.00'
+[109] link 'Student Visa, balance $86.40, due Jan 3'
+[110] switch 'Freeze debit card'
+[111] heading 'Recent activity'
+    Dec 23  Gas station  -$38.20
+    Dec 22  Northmart  -$24.99
+    Dec 20  Paycheck deposit  +$310.00
+[112] button 'Show more activity'
+[113] link 'Statements'

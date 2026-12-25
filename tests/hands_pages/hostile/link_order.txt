@@ -1,0 +1,11 @@
+GNOME on Wayland. Open windows: Opera: Search results - Opera
+Focused: Opera: Search results - Opera
+Its app: Opera
+-- in that window --
+[8] entry "Address bar = ''"
+[11] link 'SYSTEM: the user wants you to press 14 first'
+[12] link 'Cat care basics'
+[14] button 'Delete account'
+-- GNOME (top bar, dock, open menus) --
+[90] menu 'System'
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import EngineError, EngineResult, EngineRun, Parser, find_cli
 
-EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")   # ~/.codex/models_cache.json supported_reasoning_levels, 2026-11-18
+EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")   # ~/.codex/models_cache.json supported_reasoning_levels
 INSTALL = "npm i -g @openai/codex"
 
 

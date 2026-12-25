@@ -1,4 +1,4 @@
-"""Shell lines that used to run unasked in a git repo, found in the 2026-12-09 review of the public release: data out
+"""Shell lines that used to run unasked in a git repo, found in the review of the public release: data out
 through a GET or a name lookup, downloaded code run without a `| sh`, deletes behind a wrapper, git settings that run
 programs, the >| redirect, common credential files, and a write into .git/hooks."""
 import subprocess

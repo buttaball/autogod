@@ -6,9 +6,11 @@ import asyncio
 from textual.actions import SkipAction
 
 from .. import catalog, config
+from ..llm import SMALL_WINDOW, ServerModel, ctx_label, is_embedding
 from ..starter import STARTER
 from ..wallpaper import pulse
-from .screens import Confirm, ModelPicker, ModelRow
+from . import okay
+from .screens import MODEL_SEP, ModelPicker, ModelRow
 
 
 class SeatMixin:
@@ -20,6 +22,15 @@ class SeatMixin:
         if st:
             self.agent.stats.model, self.agent.stats.n_ctx = st.model, st.n_ctx
         self.input_label()
+        await self.check_window()
+
+    async def check_window(self) -> None:
+        """Before the first request on this seat and model: warn now if its window is too small (Agent.check_window,
+        which may load the model on an Ollama seat). Not while a game holds this PC's GPU: the first message waits
+        for the game anyway, and its own check warns then."""
+        if self.shot or (self.gaming and self.local_gpu(self.agent.seat)):
+            return                  # a headless shot (and the tests) never loads a model on a real Ollama
+        await self.agent.check_window()
 
     @staticmethod
     def local_gpu(seat) -> bool:
@@ -69,13 +80,14 @@ class SeatMixin:
             return msg
         self.cancel_predict()
         self.agent.set_seat(sid)
-        self.motion.release()    # a hold from the key he just typed would eat the flash
+        self.motion.release()    # a hold from the key they just typed would eat the flash
         pulse()                  # the smoke flashes blue: the switch is felt, not only read off the bar
-        self.input_label()   # no chat note: the chat bar shows the switch (Jack, 2026-11-02)
+        self.input_label()   # no chat note: the chat bar shows the switch
+        self.run_worker(self.check_window(), group="window", exit_on_error=False)
         return f"Now talking to {seat.label} ({st.model}). Same conversation."
 
     async def _offer_other_seat(self, text: str | None, files: list) -> None:
-        """The brain is down: find one that's up and offer it. text = his message when it never reached the brain (it
+        """The brain is down: find one that's up and offer it. text = their message when it never reached the brain (it
         is sent again there); None = it died mid-job (the new one is told to carry on)."""
         cur = self.agent.seat
         others = [s for s in self.cfg.seats.values() if s.id not in (cur.id, config.FREE) and s.provider == "local"]   # a paid engine is never a silent stand-in
@@ -95,7 +107,7 @@ class SeatMixin:
             self.start_turn(text if text is not None else "The last brain went down mid-task. Carry on where it left off.",
                             files if text is not None else [])
 
-        self.push_screen(Confirm(f"{cur.label} is down. Switch to {up.label}?", detail), answer)
+        okay.yes_no(self, f"{cur.label} is down. Switch to {up.label}?", detail, answer)
 
     def model_rows(self) -> list[ModelRow]:
         """Every brain for /model: local seats first, then Claude, Codex, Gemini, each with its state in words."""
@@ -109,6 +121,23 @@ class SeatMixin:
                 st = self.client.state[s.id]
                 fix = f"{st.model}  {_k(st.n_ctx)} ctx" if st.model else ""
             rows.append(ModelRow(s.id, s.provider, s.label, word, fix, s.id in favs, s.id == self.agent.seat_id))
+            rows += self._server_model_rows(s)
+        return rows
+
+    def _server_model_rows(self, seat) -> list[ModelRow]:
+        """The models under a ready seat whose server holds several (Ollama, vLLM, LM Studio; never llama.cpp, which
+        serves the one it was started with): the details once /model has fetched them, the bare names until then."""
+        st = self.client.state.get(seat.id)
+        if seat.provider != "local" or not st or not st.up or len(st.listed) < 2:
+            return []
+        have = {m.id: m for m in self.server_catalog.get(seat.id, [])}
+        rows = []
+        for mid in st.listed:
+            m = have.get(mid) or ServerModel(mid, embedding=is_embedding(mid))
+            here = mid == st.model
+            word = "embedding" if m.embedding else ("in use" if here else "")
+            rows.append(ModelRow(seat.id, "local", mid, word, model_detail(m), False,
+                                 here and seat.id == self.agent.seat_id, model=mid, pickable=not m.embedding))
         return rows
 
     def pick_seat(self):
@@ -119,12 +148,59 @@ class SeatMixin:
             await asyncio.gather(*(self.client.probe(s) for s in self.cfg.seats.values()), return_exceptions=True)
             if picker.is_attached:
                 picker.fill()
+            many = [s for s in self.cfg.seats.values() if s.provider == "local"
+                    and (st := self.client.state.get(s.id)) and st.up and len(st.listed) >= 2]
+            got = await asyncio.gather(*(self.client.server_models(s) for s in many), return_exceptions=True)
+            for s, ms in zip(many, got):
+                if isinstance(ms, list) and ms:
+                    self.server_catalog[s.id] = ms
+            if many and picker.is_attached:
+                picker.fill()
 
         def chosen(sid):
-            self.switch_seat(sid) if sid and sid != self.agent.seat_id else None
+            if sid and MODEL_SEP in sid:
+                self.pick_server_model(*sid.split(MODEL_SEP, 1))
+            elif sid and sid != self.agent.seat_id:
+                self.switch_seat(sid)
 
         self.push_screen(picker, chosen)
         self.run_worker(live(), group="probe", exit_on_error=False)
+
+    def pick_server_model(self, sid: str, model: str) -> str:
+        """A model row in /model: make it the seat's model (seats.<id>.model in config.yaml, saved like every other
+        setting), re-check the seat, move to it if it is not the current one, then check its window before anything
+        is sent (Agent.check_window). Returns what happened, also said in the chat."""
+        seat = self.cfg.seats.get(sid)
+        st = self.client.state.get(sid)
+        if seat is None:
+            return ""
+        if st and st.model == model and seat.model in ("", model):
+            return self.switch_seat(sid) if sid != self.agent.seat_id else "Already on that model."
+        try:
+            config.save_seat_model(sid, model)
+        except config.SaveFailed as e:
+            msg = f"Model not changed. {e}"
+            self.chat_note(msg, "warn")
+            return msg
+        seat.model = model
+        self.cancel_predict()
+        self.run_worker(self._after_model_pick(sid, model), group="probe", exit_on_error=False)
+        return f"{seat.label} now runs {model}."
+
+    async def _after_model_pick(self, sid: str, model: str) -> None:
+        seat = self.cfg.seats[sid]
+        st = await self.client.probe(seat)
+        if not st.up:
+            self.chat_note(f"{seat.label} is {st.status} ({st.note or 'unreachable'}). {model} is saved as its model; "
+                           "it is used once the server answers.", "warn")
+            return
+        self.chat_note(f"{seat.label} now runs {model} (saved in config.yaml). Same conversation.")
+        if sid != self.agent.seat_id:
+            self.switch_seat(sid)           # its own window check comes with the switch
+            return
+        self.agent.set_seat(sid)            # the bar and /status show the new model
+        self.input_label()
+        await self.check_window()
 
     def favorites(self) -> list[str]:
         """The seat ids shift+tab cycles: the saved `favorites`, or (never set) the local seats plus opus."""
@@ -221,10 +297,10 @@ class SeatMixin:
         if st.asleep and not seat.may_wake and sid not in self.agent.wake_ok:
             fut = asyncio.get_running_loop().create_future()
             gpu = seat.label.split(" ")[0]
-            self.push_screen(Confirm(f"Load Strata on the {gpu}? It uses the game GPU.",
-                                     f"{seat.label} has no model loaded. Yes lets your next message load it "
-                                     f"(this run only). No stays on {self.agent.seat.label}."),
-                             lambda v: None if fut.done() else fut.set_result(bool(v)))
+            okay.yes_no(self, f"Load Strata on the {gpu}? It uses the game GPU.",
+                        f"{seat.label} has no model loaded. Yes lets your next message load it "
+                        f"(this run only). No stays on {self.agent.seat.label}.",
+                        lambda v: None if fut.done() else fut.set_result(v))
             if not await fut:
                 self.chat_note(f"Staying on {self.agent.seat.label}.")
                 return
@@ -240,6 +316,28 @@ class SeatMixin:
         if st.asleep:
             self.chat_note(f"{seat.label}: your next message " + ("starts it." if seat.start_command else "loads the model."))
         self.input_label()
+        self.run_worker(self.check_window(), group="window", exit_on_error=False)
+
+
+def _win(n: int) -> str:
+    """A window as model cards write it: 40960 is "40k", 4096 is "4k" (ctx_label's 41.0k reads as a different model)."""
+    return f"{n // 1024}k" if n % 1024 == 0 else ctx_label(n)
+
+
+def model_detail(m: ServerModel) -> str:
+    """One model's facts for its /model row, in words: "2.5 GB  4.0B  40k max  runs 4k, too small"."""
+    if m.embedding:
+        return "can't chat: makes embeddings only"
+    bits = []
+    if m.size:
+        bits.append(f"{m.size / 1e9:.1f} GB" if m.size >= 1e9 else f"{m.size / 1e6:.0f} MB")
+    if m.params:
+        bits.append(m.params)
+    if m.ctx_max:
+        bits.append(f"{_win(m.ctx_max)} max")
+    if m.window:
+        bits.append(f"runs {_win(m.window)}" + (", too small" if m.window < SMALL_WINDOW else ""))
+    return "  ".join(bits)
 
 
 def _k(n: int) -> str:

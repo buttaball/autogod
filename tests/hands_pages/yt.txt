@@ -1,0 +1,86 @@
+GNOME on Wayland. Open windows: Opera GX: how to tie a tie - YouTube - Opera; Opera GX: (untitled)
+Focused: Opera GX: how to tie a tie - YouTube - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'GX Corner'
+[36] page tab 'how to tie a tie - YouTube' (selected)
+[3] button 'New tab'
+[4] button 'Search tabs'
+[5] button 'Back' (disabled)
+[6] button 'Forward' (disabled)
+[61] button 'Reload'
+[8] entry "Address bar = ''"
+[9] button 'Page with Protected mode'
+[10] entry "Address field = 'https://www.youtube.com/results?search_query=how+to+tie+a+tie'"
+[11] button 'Pinboards'
+[12] button 'Snapshot'
+[13] button 'Privacy Protection'
+[14] button 'Send to My Flow'
+[15] button 'Add to bookmarks'
+[16] button 'Tab island handle'
+[17] button 'Opera Account Signed-out'
+[18] button 'Ask AI'
+[19] button 'Easy setup'
+[20] button 'Tab island handle'
+    Help improve Opera by sending feature usage information
+[21] button 'Yes, I want to help'
+[22] button 'No, thanks'
+[23] button 'Close notification'
+[37] toggle button 'Guide' (pressed, focused)
+[62] link 'YouTube Home'
+[63] entry "Search = 'how to tie a tie'"
+[64] button 'Clear search query'
+[39] button 'Search'
+[65] button 'Search with your voice'
+[66] button 'Settings'
+[67] link 'Sign in'
+[68] link 'Home'
+[69] link 'Shorts'
+[70] link 'Subscriptions'
+[71] link 'More'
+[72] link 'Terms'
+[73] link 'Privacy'
+[74] button 'More'
+[40] page tab 'All' (selected)
+[41] page tab 'Shorts'
+[42] page tab 'Unwatched'
+[43] page tab 'Videos'
+[44] page tab 'Recently uploaded'
+[45] page tab 'Live'
+[47] button 'Search filters'
+[48] link 'How to Tie a Tie | Windsor (aka Full Windsor or Double Windsor) | For Beginners 3 minutes, 1 second'
+[75] button 'Action menu'
+    96M
+    •
+    11y ago
+[49] link 'Go to channel defragmenteur'
+[50] link 'defragmenteur'
+[51] section 'Verified'
+[52] section 'How to tie a tie'
+[53] link 'How to Tie a Tie | Easy Windsor Knot Step-by-Step Guide 2 minutes, 22 seconds'
+[76] button 'Action menu'
+    3.6M
+    •
+    2y ago
+[54] link 'Go to channel defragmenteur'
+[55] link 'defragmenteur'
+[56] section 'Verified'
+[57] section 'Master'
+[58] section 'Closed captions'
+    4
+    chapters
+[59] button 'Introduction to tie knot | Initial knot formation | Securing and tightening | Perfecting the shape'
+[60] button 'More'
+    Easy Tie Knots✨
+[24] button 'GX Control'
+[25] button 'GX Cleaner'
+[26] button 'Shaders'
+[27] button 'Mods'
+[28] button 'Player'
+[29] button 'History'
+[30] button 'Extensions'
+[31] button 'Settings'
+[32] button 'Extensions menu'
+[33] button 'Sidebar setup'
+[34] button 'Opera menu'
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

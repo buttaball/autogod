@@ -41,6 +41,7 @@ def test_request_is_sent_before_the_log_is_written_and_the_log_is_there_after(tm
     assert order[0] == "sent" and order.count("log") == 2
     lines = prefixlog.log_path().read_text(encoding="utf-8").splitlines()
     assert len(lines) == 2 and "first_change=first" in lines[0] and "first_change=none" in lines[1]
+    # one system message: the fixture seat is not the pool (config.through_pool)
     assert a.prefix_state and a.prefix_state["r"] == ["tools", "system", "user", "assistant", "user"]
 
 

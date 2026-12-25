@@ -1,5 +1,5 @@
 """A project's own rules: AUTOGOD.md, else AGENTS.md, else CLAUDE.md, nearest folder first, never the home folder's
-(the brain), and a big file is cut at a heading with the rest named (Jack, 2026-11-18)."""
+(the brain), and a big file is cut at a heading with the rest named."""
 from pathlib import Path
 
 from autogod_code import prompt

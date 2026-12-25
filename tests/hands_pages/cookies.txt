@@ -1,0 +1,23 @@
+GNOME on Wayland. Open windows: Opera GX: The Daily Garden - Opera; ptyxis: Terminal
+Focused: Opera GX: The Daily Garden - Opera
+Its app: Opera GX
+-- in that window --
+[100] page tab 'The Daily Garden' (selected)
+[101] button 'New tab'
+[102] button 'Search tabs'
+[103] button 'Back'
+[104] button 'Forward' (disabled)
+[105] button 'Reload'
+[106] entry "Address bar = ''"
+[107] entry "Address field = 'https://garden.example.net'"
+[108] button 'Add to bookmarks'
+[109] button 'Downloads'
+[110] dialog 'We value your privacy'
+    We use cookies to improve your experience and show ads.
+[111] button 'Accept all'
+[112] button 'Reject all'
+[113] button 'Manage preferences'
+[114] link 'Cookie policy'
+[115] heading 'Ten plants for shady corners'
+[116] link 'Read more about ferns'
+[117] link 'Subscribe to our newsletter'

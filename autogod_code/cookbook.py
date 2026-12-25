@@ -1,8 +1,7 @@
 """The local model cookbook: scan this computer and say which of the three local models it can run, at what quant
-(Jack, 2026-11-18: "a local model cookbook thing where you can like scan your computer and then determine the best
-model to run"). A basic first cut; Jack will say how to really build it.
+A basic first cut; the user will say how to really build it.
 
-The models (Jack's words, same day): Qwen3.8 125B and Qwen3.6 35B are MoE and run on Strata; Qwen3.8 27B is dense,
+The models (words, same day): Qwen3.8 125B and Qwen3.6 35B are MoE and run on Strata; Qwen3.8 27B is dense,
 not Strata (llama.cpp). Sizes are worked out, not looked up: parameters x bits per weight / 8 for each quant, so they
 are approximate. Nothing below Q3 is ever offered (never-run-models-below-q3). Speed is a guess and says so.
 
@@ -23,7 +22,7 @@ from pathlib import Path
 from . import config
 from .site import COOKBOOK_RAM_SHARE
 
-MIN_VRAM_GB = 8.0          # below this nothing is offered (Jack, 2026-11-18: "it requires 8 gigabytes of VRAM or more")
+MIN_VRAM_GB = 8.0          # below this nothing is offered
 HEADROOM_GB = 2.0          # VRAM kept free for the context cache and the runtime
 RAM_SHARE = COOKBOOK_RAM_SHARE   # of the RAM a model may take (the calibration is in site.py)
 GIB = 1024 ** 3            # every size here is GiB, the unit cards and RAM are sold in
@@ -142,8 +141,7 @@ def best(model: Model, mc: Machine) -> Pick | None:
     return None
 
 
-# -- the saved scan: scanned once by itself, kept on this computer (Jack, 2026-11-18: "it should save that on the
-# computer, so it doesn't, you don't have to click scan every single time") -----------------------------------------
+# -- the saved scan: scanned once by itself, kept on this computer -----------------------------------------
 def _path() -> Path:
     return config.HOME / "cookbook.json"
 

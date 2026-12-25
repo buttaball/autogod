@@ -31,7 +31,7 @@ def edit_context(before: str, after: str, pad: int = 3, cap: int = 40) -> str:
 
 
 def file_diff(before: str, after: str, ctx: int = 2, cap: int = 80) -> tuple[str, int, int]:
-    """A real diff of the whole file (Jack, 2026-11-18): every changed region with `ctx` lines either side, each line
+    """A real diff of the whole file: every changed region with `ctx` lines either side, each line
     numbered, `-` removed (its old number), `+` added (its new number), two spaces unchanged. Marks, never color alone.
     (text capped at `cap` lines, lines added, lines removed)."""
     a, b = before.split("\n"), after.split("\n")

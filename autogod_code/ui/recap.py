@@ -1,5 +1,5 @@
 """The idle recap: after a quiet spell, a few plain words on where you left off, as a box in the chat like any other
-message, labelled RECAP (Jack, 2026-11-05: a chat box, not an overlay).
+message, labelled RECAP (a chat box, not an overlay).
 
 RecapCtl is the clock and the request. recap_after seconds (config; 0 = never) with no key or click, no turn running,
 nothing queued, no page or dialog open, a conversation with at least one exchange, new messages since the last recap
@@ -11,7 +11,6 @@ with nothing new since. It never goes back into the chat history.
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
 
 from rich.text import Text
 
@@ -25,9 +24,6 @@ def lines_of(text: str) -> list[str]:
     """A stored recap record's text as its lines (at most sessions.RECAP_LINES)."""
     return [ln.strip() for ln in (text or "").splitlines() if ln.strip()][:sessions.RECAP_LINES]
 
-
-if TYPE_CHECKING:
-    from .app import CodeApp
 
 
 class RecapNote(BubbleRow):
@@ -52,6 +48,7 @@ class RecapCtl:
         self.fired = False             # a request was made in this idle stretch
         self.gen = 0                   # bumped on every stop, so a late answer can tell it is stale
         self.asked = 0                 # requests made so far (tests)
+        self.freshed = 0               # chats it cleared after fresh_after (tests)
 
     def show(self, lines: list[str]) -> None:
         """A RECAP box at the end of the chat (not twice in a row with the same words)."""
@@ -85,7 +82,7 @@ class RecapCtl:
     def busy(self) -> bool:
         """Something has the user's attention (or the app's): that counts as activity, so the idle clock restarts."""
         app = self.app
-        return bool(app.busy or app.queue or len(app.screen_stack) > 1)
+        return bool(app.busy or app.queue or len(app.screen_stack) > 1 or getattr(app, "_okay", None) is not None)
 
     def ready(self) -> bool:
         """Everything but the clock: is a recap worth asking for right now?"""
@@ -107,6 +104,11 @@ class RecapCtl:
         if self.busy():
             self.last_input = self.clock()
             return False
+        if self.fresh_due():
+            self.last_input = self.clock()
+            self.freshed += 1
+            self.app.run_worker(self._fresh(), group="fresh", exit_on_error=False)
+            return False
         if self.clock() - self.last_input < self.app.cfg.recap_after or not self.ready():
             return False
         self.fired = True
@@ -114,6 +116,31 @@ class RecapCtl:
         session, after, gen = self.app.agent.session, len(self.app.agent.session.messages), self.gen
         self.app.run_worker(self._run(session, after, gen), group="recap", exit_on_error=False)
         return True
+
+    def fresh_due(self) -> bool:
+        """fresh_after (config) quiet seconds on a chat someone used, or with words left in the box: time for a clean
+        screen. For a screen that is shared (the rack), so the next person does not walk into the last one's chat."""
+        app = self.app
+        after = getattr(app.cfg, "fresh_after", 0)
+        if after <= 0 or self.clock() - self.last_input < after:
+            return False
+        used = any(m.get("role") == "user" for m in app.agent.session.messages)
+        try:
+            typed = bool(app.query_one("#prompt").value)
+        except Exception:
+            typed = False
+        return used or typed
+
+    async def _fresh(self) -> None:
+        app = self.app
+        if app.busy:
+            return
+        app.hush()
+        try:
+            app.query_one("#prompt").value = ""
+        except Exception:
+            pass
+        await app.new_conversation()
 
     async def _run(self, session, after: int, gen: int) -> None:
         app = self.app

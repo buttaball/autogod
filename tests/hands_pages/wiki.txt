@@ -1,0 +1,183 @@
+GNOME on Wayland. Open windows: Opera GX: Toyota 86 - Wikipedia - Opera; Opera GX: (untitled)
+Focused: Opera GX: Toyota 86 - Wikipedia - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'GX Corner'
+[2] page tab 'Toyota 86 - Wikipedia' (selected)
+[3] button 'New tab'
+[4] button 'Search tabs'
+[5] button 'Back' (disabled)
+[6] button 'Forward' (disabled)
+[35] button 'Reload'
+[8] entry "Address bar = ''"
+[9] button 'Page with Protected mode'
+[10] entry "Address field = 'https://en.wikipedia.org/wiki/Toyota_86'"
+[11] button 'Pinboards'
+[12] button 'Snapshot'
+[13] button 'Privacy Protection'
+[14] button 'Send to My Flow'
+[15] button 'Add to bookmarks'
+[16] button 'Tab island handle'
+[17] button 'Opera Account Signed-out'
+[18] button 'Ask AI'
+[19] button 'Easy setup'
+[20] button 'Tab island handle'
+    Help improve Opera by sending feature usage information
+[21] button 'Yes, I want to help'
+[22] button 'No, thanks'
+[23] button 'Close notification'
+[36] button 'Main menu'
+[37] link 'Wikipedia The Free Encyclopedia'
+[38] entry "Search Wikipedia = ''"
+[39] button 'Search'
+[40] link 'Donate'
+[41] link 'Create account'
+[42] link 'Log in'
+    Contents
+[43] button 'Hide Contents'
+[44] link '(Top)'
+[45] link 'Name'
+[46] link 'Pre-launch concept cars'
+[47] link 'First generation (ZN6/ZC6; 2012)'
+[48] button 'Toggle First generation (ZN6/ZC6; 2012) subsection'
+[49] link 'Second generation (ZN8/ZD8; 2021)'
+[50] button 'Toggle Second generation (ZN8/ZD8; 2021) subsection'
+[51] link 'Awards'
+[52] link 'Motorsport'
+[53] button 'Toggle Motorsport subsection'
+[54] link 'Sales'
+[55] button 'Toggle Sales subsection'
+[56] link 'See also'
+[57] link 'References'
+[58] link 'External links'
+    Toyota 86
+[59] button '26 languages'
+[60] link 'Article'
+[61] link 'Talk'
+[62] link 'Read'
+[63] link 'Edit'
+[64] link 'View history'
+[65] link 'Save'
+[66] button 'Tools'
+    Appearance
+[67] button 'Hide Appearance'
+    Text
+[106] radio button 'Small'
+[107] radio button 'Standard' (checked)
+[108] radio button 'Large'
+    Width
+[109] radio button 'Standard' (checked)
+[110] radio button 'Wide'
+    Color
+[111] radio button 'Automatic'
+[112] radio button 'Light' (checked)
+[113] radio button 'Dark'
+    From Wikipedia, the free encyclopedia
+    Toyota 86 / Subaru BRZ
+[68] link 'To get missing image descriptions, open the context menu.'
+    2022 Toyota GR86 Premium (ZN8, US)
+    Overview
+    Manufacturer
+[69] link 'Toyota'
+[70] link 'Subaru'
+    Also
+    called
+[71] table cell 'Subaru BRZ Toyota GT86 (Europe, 2012–2021) Scion FR-S (North America, 2012–2016) Toyota GR86 (2021–present) Toyota FT86 (Brunei, Nicaragua and Jamaica)'
+    Production
+[72] table cell 'January 2012 – present'
+[73] link 'Model years'
+[74] table cell '2013–present'
+    Assembly
+    Japan:
+[75] link 'Ōta, Gunma'
+    (Subaru Corp. Gunma Plant)
+    Body and chassis
+    It has been suggested that this article be
+[76] link 'split'
+    out into multiple articles. (
+[77] link 'Discuss'
+    )
+    (
+    October 2026
+    )
+    The
+    Toyota 86
+    and the
+    Subaru BRZ
+    are
+[78] link '2+2'
+[79] link 'sports cars'
+    jointly developed by
+[80] link 'Toyota'
+    and
+[81] link 'Subaru'
+    , manufactured at Subaru's
+[82] link 'Ōta, Gunma'
+    assembly plant.
+[83] link '[1]'
+    The
+[84] link '2+2'
+[85] link 'fastback'
+[86] link 'coupé'
+    has a
+[87] link 'naturally aspirated'
+[88] link 'boxer engine'
+    ,
+[89] link 'front-engined, rear-wheel-drive'
+    configuration, 53/47 front/rear weight balance and low centre of gravity; it was inspired by Toyota's earlier
+[90] link 'AE86'
+    , a small, light, front-engine/rear-drive
+[91] link 'Corolla'
+    variant widely popular for
+[92] link 'Showroom Stock'
+    ,
+[93] link 'Group A'
+    ,
+[94] link 'Group N'
+    ,
+[95] link 'Rally'
+    , Club and
+[96] link 'drift'
+    racing.
+    For the first-generation model, Toyota marketed the sports car as the
+    86
+    in Asia, Australia, North America (from August 2016), South Africa, and South America;
+[97] link '[2]'
+    as the
+    Toyota GT86
+    in Europe; as the 86 and GT86 in New Zealand; as the
+    Toyota FT86
+    in Brunei, Nicaragua and Jamaica and as the
+    Scion FR-S
+    (2012–2016) in the United States and Canada.
+[98] link '[3]'
+[99] link '[4]'
+    The second-generation model is marketed by Toyota as the
+    GR86
+    as part of the
+[100] link 'Gazoo Racing'
+    (GR) family.
+[101] link '[5]'
+    Name
+[102] link 'edit'
+    The development code of the 2+2 was
+    086A
+[103] link '[6]'
+    and the eight six (Hachi-Roku in Japanese), references the historic 1983 to 1987
+[104] link 'AE86'
+    .
+[105] link '[7]'
+    Pre-launch concept cars
+[24] button 'GX Control'
+[25] button 'GX Cleaner'
+[26] button 'Shaders'
+[27] button 'Mods'
+[28] button 'Player'
+[29] button 'History'
+[30] button 'Extensions'
+[31] button 'Settings'
+[32] button 'Extensions menu'
+[33] button 'Sidebar setup'
+[34] button 'Opera menu'
+(list cut at 177; the rest is still there)
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

@@ -1,8 +1,7 @@
-"""Where the time goes, from typing `autogod` to the first word of an answer (Jack, 2026-11-15: "add logs to every
-factor ... so we can see what's holding us down").
+"""Where the time goes, from typing `autogod` to the first word of an answer.
 
 Two timelines, each a list of (step, seconds since its first mark) plus a few facts:
-  launch  python up -> agreement shown -> agreed (Jack's own time) -> app loaded -> ready to type
+  launch  python up -> agreement shown -> agreed -> app loaded -> ready to type
   turn    enter -> request built -> sent -> waiting in line / card loading -> line done (the pool's answer opens)
           -> reading the prompt -> first token; facts: seat, card, tokens read vs reused from cache, read speed
 A finished timeline is one JSON line in ~/.autogod/timing.jsonl; /timing shows the newest of each as a table.

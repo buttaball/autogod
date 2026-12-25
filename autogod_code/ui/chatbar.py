@@ -1,5 +1,5 @@
 """The chat bar: a flat heavy box drawn with box-drawing LINES only. It grows a row at a time with the prompt
-(Jack, 2026-11-03). No ✚ button: name a file or type @path and AUTOGOD finds it.
+No ✚ button: name a file or type @path and AUTOGOD finds it.
 
     ┏━ BUILD ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
     ┃ ▶ a prompt long enough to wrap onto                          ┃
@@ -15,7 +15,7 @@ Effects ride the shared motion tick (CodeApp.draw_bar). A seat switch types the 
 box once; a send flashes it once.
 
 A running background job shows as `⚙ 2 running` (`⚙ 2` when short) left of the seat warning. The conversation's
-name sits in its own cutout left of that, like Claude Code (Jack, 2026-11-12).
+name sits in its own cutout left of that, like Claude Code.
 
 Narrow: the conversation name goes first (cut with … down to a few letters, then gone), then the job count (`⚙ 2 running` shortens, then goes), then the meter cells (the percent stays),
 the label word never goes.
@@ -48,7 +48,7 @@ class Info:
     label: str           # the seat's name
     color: str           # the label word's colour
     alert: str           # "" while the seat is fine, else DOWN / ASLEEP / REFUSED
-    ctx: str             # 62%  ("?" = the next reply will tell, "-" = no window size yet)
+    ctx: str             # 62% ("?" = the next reply will tell, "-" = no window size yet)
     fill: int            # lit cells of the meter, 0..CELLS
     hot: bool            # the context is nearly full: the percent goes bold
     jobs: int = 0        # background jobs running (shown as `⚙ 2 running`)
@@ -129,8 +129,7 @@ class BarLine(Widget):
     SEAT_TIP = "Brain: shift+tab switches it."
 
     def on_mouse_move(self, event) -> None:
-        """The top line's word (the brain's name, like MAIN) tells how to change it when the mouse rests on it (Jack, 2026-11-12:
-        a new user would never find shift+tab). Only over the word: the rest of the line stays quiet."""
+        """The top line's word (the brain's name, like MAIN) tells how to change it when the mouse rests on it (a new user would never find shift+tab). Only over the word: the rest of the line stays quiet."""
         if not self.watching:
             return
         plain = self.line.plain
@@ -264,14 +263,13 @@ def _bottom(W: int, info: Info, tray: bool = False) -> list:
     return cells
 
 
-# -- the tray: a U hanging from the bar's bottom line (Jack, 2026-11-18) -----------------------------------------
+# -- the tray: a U hanging from the bar's bottom line -----------------------------------------
 # "a smaller ASCII box that only pops up when that stuff shows up... one bar that you can drop down and see the plan
 # and how many agents"; "there shouldn't be a top bar on that secondary bar. It should just be like a U bracket that
 # comes out of the chatbar".
-#
-#     ┗━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ctx 12% ▰▰▱▱▱▱▱▱▱▱ ━┳━━━━┛
-#          ┃ ▸ plan 2/5 · [>] wire the door   │   agents · 2 running ┃
-#          ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+# ┗━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ctx 12% ▰▰▱▱▱▱▱▱▱▱ ━┳━━━━┛
+# ┃ ▸ plan 2/5 · [>] wire the door   │   agents · 2 running ┃
+# ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
 TRAY_INSET = 4       # columns between the bar's corner and the tray's wall, each side
 
 

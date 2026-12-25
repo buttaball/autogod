@@ -1,5 +1,4 @@
-"""Local model servers AUTOGOD starts by itself: a seat with a start_command (Jack, 2026-11-30: "whenever I send a
-message to him on the AutoGod harness through the seat, it automatically wakes him up and loads it up").
+"""Local model servers AUTOGOD starts by itself: a seat with a start_command.
 
 The first request to such a seat runs the command and waits until the server answers, then sends. The server is
 stopped again after idle_stop_minutes with no request (0 = only on exit), when you switch to another seat, and when
@@ -96,7 +95,9 @@ class Starter:
         and the end of the command's log. probe(seat) -> SeatState; say(text) shows a line in the chat."""
         lock = self.locks.setdefault(seat.id, asyncio.Lock())
         async with lock:
-            if (await probe(seat)).up:
+            if self.ours(seat.id):
+                self.runs[seat.id].last = time.monotonic()     # a message is here: the idle clock starts over before
+            if (await probe(seat)).up:                         # the probe, or it could stop the server under it
                 return
             r: _Run | None = None
             if self.ours(seat.id):
@@ -108,6 +109,8 @@ class Starter:
                     say(f"Starting {seat.label}: loading the model.")
             t0 = time.monotonic()
             while True:
+                if r is not None:
+                    r.last = time.monotonic()      # loading is not idle: a short idle_stop_minutes stopped it mid-load
                 if r is not None and r.proc.poll() is not None:
                     self.runs.pop(seat.id, None)
                     raise StartFailed(f"{seat.label}'s start command exited (code {r.proc.returncode}) before the "

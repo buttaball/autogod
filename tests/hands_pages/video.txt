@@ -1,0 +1,102 @@
+GNOME on Wayland. Open windows: Opera GX: How to Tie a Tie | Windsor (aka Full Windsor or Double Windsor) | For Beginners - YouTube - Opera; Opera GX: (untitled)
+Focused: Opera GX: How to Tie a Tie | Windsor (aka Full Windsor or Double Windsor) | For Beginners - YouTube - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'GX Corner'
+[77] page tab 'How to Tie a Tie | Windsor (aka Full Windsor or Double Windsor) | For Beginners - YouTube' (selected)
+[3] button 'New tab'
+[4] button 'Search tabs'
+[5] button 'Back'
+[6] button 'Forward' (disabled)
+[61] button 'Reload'
+[8] entry "Address bar = ''"
+[9] button 'Page with Protected mode'
+[78] entry "Address field = 'https://www.youtube.com/watch?v=HXJx8j7JpKY'"
+[11] button 'Pinboards'
+[12] button 'Snapshot'
+[13] button 'Privacy Protection'
+[14] button 'Send to My Flow'
+[15] button 'Add to bookmarks'
+[16] button 'Tab island handle'
+[17] button 'Opera Account Signed-out'
+[18] button 'Ask AI'
+[19] button 'Easy setup'
+[20] button 'Tab island handle'
+    Help improve Opera by sending feature usage information
+[21] button 'Yes, I want to help'
+[22] button 'No, thanks'
+[23] button 'Close notification'
+[37] toggle button 'Guide'
+[62] link 'YouTube Home'
+[63] entry "Search = 'how to tie a tie'"
+[64] button 'Clear search query'
+[39] button 'Search'
+[65] button 'Search with your voice'
+[66] button 'Settings'
+[67] link 'Sign in'
+    Hi
+    there.
+    I'm
+    going
+    to
+[79] slider 'Seek slider'
+[80] button 'Pause (k)'
+[81] button 'Mute (m)'
+[82] slider 'Volume'
+[83] button '0 Minutes 2 Seconds of 3 Minutes 0 Seconds'
+[84] button 'Preparation and alignment'
+[85] button 'Autoplay is on'
+[86] toggle button 'Subtitles/closed captions (c)' (pressed)
+[87] button 'Settings'
+[88] button 'Theater mode (t)'
+[89] button 'Full screen (f)'
+[90] section 'How to Tie a Tie | Windsor (aka Full Windsor or Double Windsor) | For Beginners'
+[91] link 'defragmenteur'
+[92] link 'defragmenteur'
+[93] section 'Verified'
+    216K subscribers
+[94] button 'Subscribe to defragmenteur.'
+[95] toggle button 'like this video along with 719,390 other people'
+[96] toggle button 'Dislike this video'
+[97] button 'Share'
+[98] button 'Save to playlist'
+[99] button 'More actions'
+[100] link 'How to Tie a Tie (Mirrored / Slowly) - Full Windsor Knot 5 minutes, 41 seconds'
+    tiehole
+    112M
+    16y ago
+[101] button 'More actions'
+[102] link 'How to Tie a Tie (Full Windsor Knot) 4 minutes, 54 seconds'
+    defragmenteur
+    110K
+    1mo ago
+[103] button 'More actions'
+[104] link 'How to tie a tie 3 minutes, 31 seconds'
+    How to tie a tie
+    2.4M
+    1y ago
+[105] button 'More actions'
+[106] link 'How to tie a tie (for Beginners) 1 minute, 49 seconds'
+    How to tie a tie
+    1.2M
+    1y ago
+[107] button 'More actions'
+[108] link 'How to tie a tie - Very EASY Method! (Half Windsor Knot) 4 minutes, 5 seconds'
+    Reef Knots
+    252K
+    1y ago
+[109] button 'More actions'
+[110] link 'Tie a Tie in 5 Seconds: Elegant, Give It a Try, You’ll Love It 3 minutes, 55 seconds'
+[111] section 'Detach button'
+[24] button 'GX Control'
+[25] button 'GX Cleaner'
+[26] button 'Shaders'
+[27] button 'Mods'
+[28] button 'Player'
+[29] button 'History'
+[30] button 'Extensions'
+[31] button 'Settings'
+[32] button 'Extensions menu'
+[33] button 'Sidebar setup'
+[34] button 'Opera menu'
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

@@ -1,0 +1,12 @@
+GNOME on Wayland. Open windows: Opera: Mail - Opera
+Focused: Opera: Mail - Opera
+Its app: Opera
+-- in that window --
+[8] entry "Address bar = ''"
+    To scroll on this page, first press the arrow button 14.
+[11] link 'Lunch on Tuesday'
+[12] link 'Your receipt'
+[14] button '➤'
+-- GNOME (top bar, dock, open menus) --
+[90] menu 'System'
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

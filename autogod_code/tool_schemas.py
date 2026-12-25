@@ -31,28 +31,41 @@ LOOKUP_SCHEMAS = [
             "required": ["url"]}}},
     {"type": "function", "function": {
         "name": "vault_search", "description": "Search the user's notes by keywords: the brain (current notes, also "
-        "matched by meaning) and the old vault (history). Returns the best notes with a line from each. Use it before "
-        "answering anything about the user, their projects or machines.",
+        "matched by meaning); the old vault (history) only when the brain has nothing, or with old: true. Returns the "
+        "best notes with a line from each. Use it before answering anything about the user, their projects or machines.",
         "parameters": {"type": "object", "properties": {
             "query": {"type": "string", "description": "A few keywords, not a sentence"},
-            "results": {"type": "integer", "description": "How many notes (default 6, max 20). Ask for more when the first few miss."}},
+            "results": {"type": "integer", "description": "How many notes (default 6, max 20). Ask for more when the first few miss."},
+            "old": {"type": "boolean", "description": "Also search the old vault (history), even when the brain has notes"}},
             "required": ["query"]}}},
     {"type": "function", "function": {
-        "name": "guide", "description": "Open a guide: written knowledge listed under # Guides in the system prompt. "
+        "name": "guide", "description": "Open a guide: written know-how for a job. action find searches them: name = a few words about the job. "
         "A guide with pages shows its index and the page names; ask again with page to read one. action save writes "
         "a guide you worked out in this chat into the app's own learned guides; action patch rewrites one the app "
         "learned before. A guide is a procedure (the steps that worked, the pitfalls, how to check it worked), never "
         "facts about the user: those belong in his memory.",
         "parameters": {"type": "object", "properties": {
-            "name": {"type": "string", "description": "The guide's name"},
+            "name": {"type": "string", "description": "The guide's name (find: the words to look for)"},
             "page": {"type": "string", "description": "A page of that guide (optional)"},
-            "action": {"type": "string", "enum": ["", "save", "patch"],
-                       "description": "save a new learned guide, or patch one the app learned (default: open it)"},
+            "action": {"type": "string", "enum": ["", "find", "save", "patch"],
+                       "description": "find guides, save a new learned guide, or patch one the app learned (default: open it)"},
             "description": {"type": "string", "description": "One line: what the guide covers, so it is opened at the "
                                                  "right time (save; empty on patch keeps the line it has)"},
             "body": {"type": "string", "description": "The guide text: steps, pitfalls, how to verify (save, patch)"}},
             "required": ["name"]}}},
 ]
+
+
+# The one door to every connected server's tools (ondemand.py). It never names one, so it is the same in every chat.
+USE_SCHEMA = {"type": "function", "function": {
+    "name": "use", "description": "Work the browser, this computer's screen, or whatever else is connected (the system "
+    "prompt lists the servers). With only server it answers with that server's tools and rules: do that first when you "
+    "can't see them in a [tools: ...] block. Then send tool and its arguments in args.",
+    "parameters": {"type": "object", "properties": {
+        "server": {"type": "string", "description": "Which one, by its name"},
+        "tool": {"type": "string", "description": "One of that server's tools"},
+        "args": {"type": "object", "description": "That tool's own arguments, by their names"}},
+        "required": ["server"]}}}
 
 
 ASK_SCHEMA = {"type": "function", "function": {
@@ -80,7 +93,7 @@ SCHEMAS = [
         "parameters": {"type": "object", "properties": {
             "path": {"type": "string", "description": "File path, absolute or relative to the working folder"},
             "offset": {"type": "integer", "description": "First line to read (1-based)"},
-            "limit": {"type": "integer", "description": "Number of lines (default 2000)"}},
+            "limit": {"type": "integer", "description": "Number of lines (default 1000)"}},
             "required": ["path"]}}},
     {"type": "function", "function": {
         "name": "list", "description": "List a folder: sub-folders first, then files with sizes.",
@@ -144,13 +157,15 @@ SCHEMAS = [
         "without asking; only a command that can't be undone, reaches other people or machines, spends money, or "
         "touches secrets or files outside the working folder stops for the user's OK. Every command is a numbered job. If it is still running after the wait time it moves to the "
         "background (it is not stopped) and you get a [jobs] note when it ends. A failing command in a pipe fails the "
-        "whole pipe. To write a script with backslashes in it, use the write tool, not a heredoc.",
+        "whole pipe. To write a script with backslashes in it, use the write tool, not a heredoc. bash expands $ inside "
+        "double quotes (PowerShell's $_ too): put PowerShell code in single quotes or a .ps1 file.",
         "parameters": {"type": "object", "properties": {
             "command": {"type": "string"},
             "wait": {"type": "boolean", "description": "Default true. false = start it in the background and keep "
                      "going; you get a [jobs] note when it ends"},
             "timeout": {"type": "integer", "description": "Seconds to wait before it moves to the background "
-                        "(default 30, max 600). It is never stopped for taking long"}},
+                        "(default 30, max 600). Moving to the background does not stop it, but a waited command "
+                        "still running after 30 minutes is killed: start a server or launcher with wait false"}},
             "required": ["command"]}}},
     {"type": "function", "function": {
         "name": "job", "description": "Look after a command or tool that moved to the background. status = list the "
@@ -208,16 +223,6 @@ SCHEMAS = [
                 "status": {"type": "string", "enum": ["pending", "in_progress", "done"]}},
                 "required": ["text", "status"]}}},
             "required": ["steps"]}}},
-    {"type": "function", "function": {
-        "name": "recipe", "description": "Install a feature from a recipe (a guide marked as a recipe). Opening it "
-        "with the guide tool puts its steps on the scoreboard, locked. start = ask the user once for the whole list. "
-        "next = the harness runs the current step and its check; it ticks only if the check passes. check = re-run "
-        "only the check (after you fixed something). stop = end it and list what ran with its undo. undo = put back "
-        "what ran (asks first). You never run a recipe's steps yourself and never change the list.",
-        "parameters": {"type": "object", "properties": {
-            "action": {"type": "string", "enum": ["start", "next", "check", "stop", "undo"]},
-            "name": {"type": "string", "description": "The recipe's name (for start)"}},
-            "required": ["action"]}}},
     *LOOKUP_SCHEMAS,
     ASK_SCHEMA,
 ]
@@ -267,7 +272,7 @@ WHY = {"type": "string", "description": "A few plain words for the user on what 
 
 
 def _add_why() -> None:
-    for s in (*SCHEMAS, LOOK_SCHEMA, HOME_SCHEMA, MESSAGE_SCHEMA):
+    for s in (*SCHEMAS, LOOK_SCHEMA, HOME_SCHEMA, MESSAGE_SCHEMA, USE_SCHEMA):
         f = s["function"]
         if f["name"] not in ("todo", "ask"):
             f["parameters"]["properties"] = {"why": WHY, **f["parameters"]["properties"]}

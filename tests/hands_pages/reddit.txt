@@ -1,0 +1,276 @@
+GNOME on Wayland. Open windows: Opera GX: Hacker News - Opera; Opera GX: (untitled); Opera GX: (untitled); Opera GX: Address bar dropdown window
+Focused: Opera GX: Hacker News - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'GX Corner'
+[114] page tab 'Hacker News' (selected)
+[3] button 'New tab'
+[4] button 'Search tabs'
+[5] button 'Back'
+[6] button 'Forward' (disabled)
+[256] button 'Stop' (checked)
+[8] entry "Address bar = ''"
+[257] button 'Page with Web mode'
+[258] entry "Address field = 'reddit.com'"
+[11] button 'Pinboards'
+[12] button 'Snapshot'
+[13] button 'Privacy Protection'
+[14] button 'Send to My Flow'
+[16] button 'Tab island handle'
+[17] button 'Opera Account Signed-out'
+[18] button 'Ask AI'
+[19] button 'Easy setup'
+[20] button 'Tab island handle'
+    Help improve Opera by sending feature usage information
+[116] button 'Yes, I want to help'
+[117] button 'No, thanks'
+[118] button 'Close notification'
+[119] link 'To get missing image descriptions, open the context menu.'
+[120] link 'Hacker News'
+[121] link 'new'
+    |
+[122] link 'past'
+    |
+[123] link 'comments'
+    |
+[124] link 'ask'
+    |
+[125] link 'show'
+    |
+[126] link 'jobs'
+    |
+[127] link 'submit'
+[128] link 'login'
+[129] table cell '1.'
+[130] link 'Starship Caught'
+    (
+[131] link 'space.com'
+    )
+    705 points
+    by
+[132] link 'iamronaldo'
+[133] link '3 hours ago'
+    |
+[134] link '388 comments'
+[135] table cell '2.'
+[136] link 'OpenRouter Introduces "Verified ZDR"'
+    (
+[137] link 'openrouter.ai'
+    )
+    235 points
+    by
+[138] link 'Seattle3503'
+[139] link '2 hours ago'
+    |
+[140] link '79 comments'
+[141] table cell '3.'
+[142] link 'Mistral Discovery: Frontier AI in the hands of scientists'
+    (
+[143] link 'mistral.ai'
+    )
+    1158 points
+    by
+[144] link 'notfried'
+[145] link '6 hours ago'
+    |
+[146] link '234 comments'
+[147] table cell '4.'
+[148] link 'Tell HN: Upvote interesting stories on /newest'
+    262 points
+    by
+[149] link 'surprisetalk'
+[150] link '3 hours ago'
+    |
+[151] link '33 comments'
+[152] table cell '5.'
+[153] link 'New York governor vetoes threat to the open web'
+    (
+[154] link 'eff.org'
+    )
+    190 points
+    by
+[155] link 'hn_acker'
+[156] link '3 hours ago'
+    |
+[157] link '35 comments'
+[158] table cell '6.'
+[159] link 'I do not consent to be governed by AI corporations'
+    (
+[160] link 'humanparadox.org'
+    )
+    173 points
+    by
+[161] link 'colingauvin'
+[162] link '3 hours ago'
+    |
+[163] link '31 comments'
+[164] table cell '7.'
+[165] link 'Google got Gemini back to the frontier'
+    (
+[166] link 'blog.google'
+    )
+    136 points
+    by
+[167] link 'xnx'
+[168] link '3 hours ago'
+    |
+[169] link '47 comments'
+[170] table cell '8.'
+[171] link 'Linux on Apple Silicon M1-M6'
+    (
+[172] link 'aurorasilicon.org'
+    )
+    683 points
+    by
+[173] link 'jgoyvaerts'
+[174] link '9 hours ago'
+    |
+[175] link '582 comments'
+[176] table cell '9.'
+[177] link 'Blood – Programming Language'
+    (
+[178] link 'github.com/anomalyco'
+    )
+    212 points
+    by
+[179] link 'closetheloopdev'
+[180] link '2 hours ago'
+    |
+[181] link '93 comments'
+[182] table cell '10.'
+[183] link "Anthropic's Crypto-Notes"
+    (
+[184] link 'github.com/anthropics'
+    )
+    109 points
+    by
+[185] link 'madars'
+[186] link '2 hours ago'
+    |
+[187] link '42 comments'
+[188] table cell '11.'
+[189] link 'Making AI represent knowledge more accurately using less space'
+    (
+[190] link 'arxiv.org'
+    )
+    34 points
+    by
+[191] link 'velmu'
+[192] link '1 hour ago'
+    |
+[193] link '2 comments'
+[194] table cell '12.'
+[195] link 'AI is worse for the climate than previously known'
+    (
+[196] link 'skepticalscience.com'
+    )
+    163 points
+    by
+[197] link 'lurtbancaster'
+[198] link '1 hour ago'
+    |
+[199] link '78 comments'
+[200] table cell '13.'
+[201] link 'My challenge to everyone making TLA+ model checkers'
+    (
+[202] link 'buttondown.com/hillelwayne'
+    )
+    55 points
+    by
+[203] link 'angry_octet'
+[204] link '2 hours ago'
+    |
+[205] link '4 comments'
+[206] table cell '14.'
+[207] link 'Ask HN: Where did you move to from Claude Code'
+    1224 points
+    by
+[208] link 'fnoef'
+[209] link '15 hours ago'
+    |
+[210] link '502 comments'
+[211] table cell '15.'
+[212] link 'Endometriosis: A cancer-like phenomenon'
+    (
+[213] link 'intechopen.com'
+    )
+    461 points
+    by
+[214] link 'Topfi'
+[215] link '8 hours ago'
+    |
+[216] link '146 comments'
+[217] table cell '16.'
+[218] link 'Ask HN: Best book you read in 2026?'
+    122 points
+    by
+[219] link 'Insanity'
+[220] link '5 hours ago'
+    |
+[221] link '194 comments'
+[222] table cell '17.'
+[223] link 'BookedOS: Community Driven Android E-Ink Experience'
+    (
+[224] link 'bookedos.dev'
+    )
+    30 points
+    by
+[225] link 'tosh'
+[226] link '1 hour ago'
+    |
+[227] link '6 comments'
+[228] table cell '18.'
+[229] link 'Melbourne, One Tram Stop at a Time'
+    (
+[230] link 'teddyaryono.dev'
+    )
+    15 points
+    by
+[231] link 'HermanMartinus'
+[232] link '1 hour ago'
+    |
+[233] link 'discuss'
+[234] table cell '19.'
+[235] link 'Post-Millennium Problems'
+    (
+[236] link 'johncarlosbaez.wordpress.com'
+    )
+    19 points
+    by
+[237] link 'u1hcw9nx'
+[238] link '1 hour ago'
+    |
+[239] link '8 comments'
+[240] table cell '20.'
+[241] link 'Bike Around NYC'
+    (
+[242] link 'bikenyc.netlify.app'
+    )
+    109 points
+    by
+[243] link 'madars'
+[244] link '4 hours ago'
+    |
+[245] link '34 comments'
+[246] table cell '21.'
+[247] link 'Bosch launches official heat pump APIs for local and remote access'
+    (
+[248] link 'bosch-homecomfortgroup.com'
+    )
+    441 points
+    by
+[249] link 'n03dic0de3'
+[250] link '11 hours ago'
+    |
+[251] link '236 comments'
+[252] table cell '22.'
+[253] link 'Can an indoor antenna hear shooting stars?'
+    (
+[254] link 'eirvane.com'
+    )
+    49 points
+    by
+[255] link 'kristianpaul'
+[259] link '3 hours ago'
+(list cut at 270; the rest is still there)
+click id=N presses an element; type id=N text=... fills a field; snapshot window=... shows another window.

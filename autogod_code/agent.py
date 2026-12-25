@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import secrets
 import time
@@ -15,23 +16,23 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Protocol, TypedDict, cast
 
-from . import gripes, guides, prefixlog, problems, qwenstyle, chatmail, suggest, timeline, toolrepair, usage, vision
+from . import autojudge, gripes, guides, instant, ondemand, prefixlog, problems, qwenstyle, redact, chatmail, timeline, toolrepair, usage, vision
 from . import home as smarthome
-from .compaction import (COMPACT_GROWTH, COMPACT_MARGIN, COMPACT_TRIES, KEEP_FRAC, KEEP_ROUNDS, SUMMARY_HEAD, _cut_rounds,
+from .compaction import (COMPACT_GROWTH, COMPACT_MARGIN, COMPACT_TRIES, KEEP_FRAC, SUMMARY_HEAD, _cut_rounds,
                          _cut_turns, _ledger, _parse_ledger, _prose, stub_old_results)
-from .config import HOME, Config, Seat
+from .config import HOME, Config, Seat, through_pool
 from .gitrec import head_of as git_head, orient as git_orient, record as git_record
 from .fitchat import cut_text, fit, is_overflow, overflow_numbers, tok, trim_msg
 from .jobs import Jobs, Job
-from .messages import EMPTY_NUDGE, EVENT_TAG, WAKE_TEXT, _is_real_user_turn, scrub_invisible
+from .messages import EMPTY_NUDGE, EVENT_TAG, ONLY_SAID, SAID_NUDGE, WAKE_TEXT, _is_real_user_turn, scrub_invisible
 from .llm import CardDown, Client, SeatDown, SeatState, small_window_note
 from .policy import IMAGE_EXT, Policy, resolve
-from .prompt import stamp, system_prompt
+from .prompt import stamp, system_parts
 from .prompts import COMPACT_PROMPT, MEMORY_PROMPT, PREDICT_PROMPT, RECAP_PROMPT, TITLE_PROMPT   # moved to prompts.py
 from .sessions import MIDTURN_TAG, Session, _strip_think, clean_title, parse_memory, parse_prediction, parse_recap
 from .sessions import take_problems as sessions_problems
 from .subagents import Agents
-from .tool_schemas import HOME_SCHEMA, LOOK_SCHEMA, MESSAGE_SCHEMA, SCHEMAS, WHY
+from .tool_schemas import HOME_SCHEMA, LOOK_SCHEMA, MESSAGE_SCHEMA, SCHEMAS, USE_SCHEMA
 from .tools import Ask, Result, Tools
 from .undo import Snapshots
 
@@ -48,13 +49,13 @@ TITLE_TIMEOUT = 20  # seconds; a slow seat just keeps the first-message title (i
 # The helpers that ask about this very chat (title, tl;dr + guess, recap, memory lines) keep thinking ON, like the turn
 # they follow. The chat template writes "Reasoning effort is set to xhigh..." as the FIRST line of the prompt only when
 # thinking is on, so a thinking-off request differs from the chat at character 17: the card re-read the whole chat for
-# the helper, and again for his next message (2026-11-20: 59,860 and 67,889 tokens re-read, 43 s and 49 s, with a
-# byte-identical prefix; 2026-11-21: 72,776 and 79 s). reasoning_effort moves that same first line, so there is no
+# the helper, and again for their next message (59,860 and 67,889 tokens re-read, 43 s and 49 s, with a
+# byte-identical prefix; : 72,776 and 79 s). reasoning_effort moves that same first line, so there is no
 # cheaper thinking either: the only cap that leaves the prefix alone is max_tokens, the answer plus this much room to
 # think. A helper that thinks past it comes back empty and is dropped, like a timeout.
 SIDE_THINK = 600
 # Side requests (title, tl;dr + guess, recap, memory suggestions, the welcome list) only run when they are free
-# (2026-11-10). The main brain holds ONE live conversation: a request whose prompt is not that conversation's prefix pushes it
+# The main brain holds ONE live conversation: a request whose prompt is not that conversation's prefix pushes it
 # out, and a 90K session then re-reads for ~100 s. And on a cold session a side request starts that full re-read
 # itself, then gets cancelled at its timeout with nothing to show (75 s of GPU thrown away in one burst).
 WARM_SLACK = 2000      # tokens: the seat's newest finished request this close to one of ours means we are the warm one
@@ -66,10 +67,10 @@ QUIET_SECS = 60        # the welcome list (its own little conversation) waits un
 READ_TPS: dict[str, float] = {}
 READ_RATE_MIN = 512
 
-# No tool round cap (Jack, 2026-11-05): when he watches he spots loops himself, and when he steps away
+# No tool round cap: when they watch they spot loops themselves, and when they step away
 # the work is meant to run on its own.
 # Legacy: the plan step, self-review and GOD MODE are gone (v1.69.0), but old saved chats hold their messages.
-# The model writes a plan once and never ticks it (Jack, 2026-11-17: "he never fills it out as he goes along"), so
+# The model writes a plan once and never ticks it, so
 # after this many tool rounds without a todo call, with steps still open, the newest tool result carries a reminder.
 PLAN_NUDGE_ROUNDS = 4
 PLAN_NUDGE = ("\n\n[plan] Your plan still has open steps and you have not updated it in {n} tool rounds. If a step "
@@ -77,24 +78,38 @@ PLAN_NUDGE = ("\n\n[plan] Your plan still has open steps and you have not update
               "the current one in_progress). If it is still right, carry on.")
 # Going in circles: the same call with the same arguments giving the same answer, or edits to one file failing over
 # and over (Anthropic's agent posts: runaway repeats are where agents burn the most time). A note on that result,
-# never a stop: there is no round cap (Jack, 2026-11-18: "do 3, 4, and 7").
+# never a stop: there is no round cap.
 # Agent.wake_loop: how long a run nobody watches stays for a background command that sends no note
 WAIT_CAP = 1800.0      # when bash_timeout is off (0): a waited command that moved to the background has no cap then
 SERVER_WAIT = 300.0    # for one started with wait: false (never capped: a server), before the run ends and stops it
 LOOP_REPEATS = 3
-LOOP_SKIP = {"todo", "recipe", "job", "gripe", "ask", "agent"}   # checking on a job or a plan repeats by design
+LOOP_SKIP = {"todo", "job", "gripe", "ask", "agent"}   # checking on a job or a plan repeats by design
 LOOP_NUDGE = ("\n\n[loop] You made this exact {name} call {n} times in a row and got the same result. Running it "
               "again will not change it. Change your approach, or ask the user.")
 EDIT_LOOP_NUDGE = ("\n\n[loop] Edits to {path} have failed {n} times in a row. Read the part you are changing again "
                    "before the next edit, change your approach, or ask the user.")
 REPLY_TOKENS = 65536      # one reply's wall: thinking plus answer share it
+# what a tool call cut off at that wall answers instead of running (see _step)
+CUT_OFF = ("Error: your reply hit its token limit in the middle of this {name} call, so the call was cut off and "
+           "was not run. Send it again, complete. If it was too long to fit in one reply, do it in smaller pieces: "
+           "write the first part of a long file and add the rest with edit, or split a long command.")
 MIN_REPLY_ROOM = 4096     # a too-big request is resent with the room the server names only if at least this is left;
                           # less than that and the chat is squashed first (thinking alone eats a few thousand)
 RETRY_HTTP = ("HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504")
 RETRY_ERRORS = ("ConnectError", "ConnectTimeout", "RemoteProtocolError", "ReadError", "PoolTimeout")
+MCP_FIRST_WAIT = 15   # seconds a turn waits for MCP servers still starting; a server that's slower is left out, as before
 PARALLEL_OK = ("read", "list", "grep", "web_search", "web_fetch", "vault_search", "guide", "job", "map", "gripe")   # reads only: safe to run together
 
 
+
+
+def _is_json(text: str) -> bool:
+    """Whether a tool call's arguments arrived whole (none at all counts: a call can have no arguments)."""
+    try:
+        json.loads(text or "{}")
+        return True
+    except ValueError:
+        return False
 
 
 def _k(n: int) -> str:
@@ -200,6 +215,8 @@ def read_progress(ch: dict) -> tuple[int, int] | None:
 class Agent:
     compacts = 0         # how many times this chat was squashed or trimmed (a recovery checks that it moved)
     compact_mark = 0     # the chat's size (tokens, guess) right after the last compact: the next waits for growth
+    _cut: frozenset[str] | set[str] = frozenset()   # ids of the newest reply's tool calls that were cut off at the token
+                                                    # wall (_step sets it; here so an Agent built without __init__ has one)
 
     _guess = None        # ctx_guess' last count: (the list, its length, its last message, tokens)
 
@@ -218,12 +235,18 @@ class Agent:
         self.repeats: dict[str, tuple[int, int]] = {}   # this turn: call -> (times in a row with the same result, its hash)
         self.edit_fails: dict[str, int] = {}             # this turn: file -> failed edits in a row
         self.tools.doctor = lambda: self.session.doctor     # a fix chat: write and edit refuse AUTOGOD's own code
-        self.tools.on_gripe = lambda text: gripes.log(self, text) or "Noted (incognito: nothing was saved)."
+        self.tools.on_gripe = lambda text: gripes.log(self, text) or (
+            "Noted (incognito: nothing was saved)." if self.incognito
+            else "Error: the gripe could not be saved (the problems line says why).")
         # a guide the agent wrote (by itself or in its look back): one quiet line, with the way back
         self.tools.on_learn = lambda name, desc: self.hooks.notice(
             f"learned: {desc or name}  (/guides undo puts it back)")
         self.tools.learn = cfg.learn
         self.tools.bypass = lambda: cfg.bypass_permissions   # read live: the switch reaches running agents too
+        self.tools.only_money = lambda: cfg.voice_asks != "all"
+        self.tools.auto = lambda: cfg.auto_mode              # read live, like bypass
+        self.tools.decide = self._auto_judge
+        self.tools.on_block = lambda text: self.hooks.notice(text)
         self.tools.memory_dir = cfg.memory_dir
         self.tools.vision = lambda: self.seat.vision
         self.inbox: list[str] = []   # what the user sent while a turn runs: handed to the model between tool rounds
@@ -242,7 +265,7 @@ class Agent:
         self.stats = Stats()
         self.live_tokens = 0          # tokens written this turn so far (thinking + answer, every round); the app zeroes it at turn start
         self.warned = False
-        self.small_warned: tuple = ()    # (seat id, window) last warned as too small: once each, not every turn
+        self.small_warned: set = set()   # (seat id, model) already warned as running in too small a window: once each
         self._bg_down: set[str] = set()   # background helpers (title, predict...) that failed last time: one notice per kind
         self.compact_stuck = False   # an auto compact found nothing to squash or failed: fall back to the warning
         self.last_finish = ""        # finish_reason of the newest reply
@@ -302,11 +325,36 @@ class Agent:
                 raise CardDown(st.card_down)
             raise SeatDown(f"{seat.label} is {st.status} ({st.note or 'unreachable'}). Pick another with /model.")
         self.stats.seat, self.stats.model, self.stats.n_ctx = seat.label, st.model, st.n_ctx or self.stats.n_ctx
-        if seat.provider == "local" and (note := small_window_note(seat.label, st.model, st.n_ctx)) \
-                and self.small_warned != (seat.id, st.n_ctx):
-            self.small_warned = (seat.id, st.n_ctx)
-            self.hooks.notice(note, "warn")
+        self._warn_small(seat, st)
         return st
+
+    def _warn_small(self, seat: Seat, st: SeatState) -> None:
+        """One warning per (seat, model) whose window is too small for AUTOGOD (llm.small_window_note)."""
+        if seat.provider == "local" and (note := small_window_note(seat.label, st.model, st.n_ctx)) \
+                and (seat.id, st.model) not in self.small_warned:
+            self.small_warned.add((seat.id, st.model))
+            self.hooks.notice(note, "warn")
+
+    async def check_window(self) -> None:
+        """On seat connect and on a seat or model switch, before anything is sent: find the window the seat will really
+        run its model with (llm.Client.window_ahead: Ollama only) and warn now if it is too small, instead of after the
+        first request has already been cut short. Anything else is left as the probe found it."""
+        seat = self.seat
+        if seat.provider != "local":
+            return
+        st = self.client.state.get(seat.id)
+        if st is None or not st.up:
+            return
+        if not st.n_ctx and st.listed and (n := await self.client.window_ahead(seat, st.model)):
+            now = self.client.state.get(seat.id)      # a probe may have run while Ollama was loading the model
+            if now is not None and now.model == st.model and not now.n_ctx:
+                now.n_ctx = n
+            st.n_ctx = n
+            if self.seat_id != seat.id or (now is not None and now.model != st.model):
+                return              # switched away while it loaded: the new seat or model gets its own check
+            self.stats.n_ctx = n
+            self.hooks.stats(self.stats)
+        self._warn_small(seat, st)
 
     # -- one user turn -------------------------------------------------------------------------
     async def turn(self, text: str, attach: list[str] | None = None) -> None:
@@ -315,7 +363,10 @@ class Agent:
             from .engines.turn import engine_turn
             await engine_turn(self, text, attach)
             return
+        said = text
         await self.ready()
+        if self.tools.mcp is not None:   # a message sent the moment AUTOGOD opens still gets the desktop and Chrome tools
+            await self.tools.mcp.wait_ready(MCP_FIRST_WAIT)   # (comet: Qwen4 said "no desktop tools here")
         files, pics = [], []
         for path in attach or []:  # attached files go through the read tool: same limits, blocks, secret prompt
             if Path(path).suffix.lower() in IMAGE_EXT:     # a picture goes as pixels, by the look tool's rules
@@ -326,26 +377,61 @@ class Agent:
         if files:
             text = text + "\n\nAttached files:\n" + "\n".join(files)
         text, images = await self._at_images(text, pics)
+        if where := self._on_this_screen(text):
+            text += f"\n\n[That is {where}, on this computer. It gets done there, on screen, not by a command.]"
+        hint = await asyncio.to_thread(self._hints, said)
         self.snaps.start_turn()
         first = not any(m.get("role") == "user" and not re.match(r"[^\n]{1,40} ran `", str(m.get("content") or "")) for m in self.session.messages) and not self.session.title
         if first:                         # where it is: branch, uncommitted files, last commits (hidden on screen)
             repo = await asyncio.to_thread(git_orient, self.cwd)
             if repo:
-                text = repo + "\n\n" + text
+                text = repo + "\n\n" + hint + text
+                hint = ""
+        text = hint + text
         umsg: dict[str, Any] = {"role": "user", "content": f"{stamp()}\n" + text}
         if images:
             umsg["images"] = images       # path + size only; the pixels are added when the request is built
         self.session.add(umsg)
         try:
             await self._loop()
-            if first:                     # after the first answer, not before it (Jack, 2026-11-15: it ate ~4 s of
+            if first:                     # after the first answer, not before it ( it ate ~4 s of
                 await self._name_session()    # the first word, and a chat is better named once it has gone somewhere)
         finally:
             await asyncio.to_thread(self.snaps.end_turn)     # what this turn's commands changed, for /undo
 
+    def _guide_hint(self, text: str) -> str:
+        """The guides that fit what was just asked, as a block in front of it (guides.hint); each once per chat. It rides
+        in the message, never in the system prompt, so nothing already read changes."""
+        if "guide" in self.tool_off or not _is_real_user_turn({"role": "user", "content": text}):
+            return ""
+        seen = "\n".join(str(m.get("content") or "") for m in self.session.messages
+                         if m.get("role") == "user" and guides.HINT_TAG in str(m.get("content") or ""))
+        return guides.hint(self.cfg.memory_dir, text, self.policy.blocked_file, seen)
+
+    def _hints(self, text: str) -> str:
+        """What goes in front of a message: the guides that fit it, then the browser's or the screen's tools when it
+        needs them (ondemand.py), each once per chat."""
+        out = self._guide_hint(text)
+        if self.tools.mcp is not None and _is_real_user_turn({"role": "user", "content": text}):
+            seen = "\n".join(str(m.get("content") or "") for m in self.session.messages if m.get("role") in ("user", "tool"))
+            out += ondemand.hint(self.tools.mcp, text, seen)
+        return out
+
+    def _on_this_screen(self, text: str) -> str:
+        """The switch they named and where it is, or the app they asked for the job to be done in, when the desktop can be used (Qwen4 made the folder they wanted "in
+        files" with mkdir, whatever the prompt said)."""
+        m = self.tools.mcp
+        if m is None or not any(s.session is not None and m.many(n) for n, s in getattr(m, "servers", {}).items()):
+            return ""
+        if where := instant.place(text):
+            return where
+        app = instant.named(text, instant.apps())
+        return f"for the {app} app" if app else ""
+
     async def _loop(self) -> None:
         """The model/tool rounds of a turn, from the message already added to the session until the answer."""
         empties = 0
+        did = told = False  # any tool ran in this turn, and it was told once that none did
         stale = 0          # tool rounds since the plan was last touched
         self.repeats, self.edit_fails = {}, {}    # a new message from the user is a fresh start
         while True:
@@ -354,11 +440,13 @@ class Agent:
             msg = await self._step()
             calls = msg.get("tool_calls") or []
             if calls:
-                empties = 0
+                did = True
+                empties = empties + 1 if self._cut else 0     # cut off inside a call: counted like an empty reply
                 if self.tool_style == "qwen":     # a call with no why gets the first line of the text before it
                     self.tools.lead_why = qwenstyle.lead_why(msg.get("content") or "")
                 names = {qwenstyle.internal_name((tc.get("function") or {}).get("name") or "") for tc in calls}
-                stale = 0 if names & {"todo", "recipe"} else stale + 1
+                # a round of only job calls is waiting on background work: no plan step can move then
+                stale = 0 if names & {"todo"} else stale if names <= {"job"} else stale + 1
                 tail = ""
                 if stale >= PLAN_NUDGE_ROUNDS and self._plan_open():
                     tail, stale = PLAN_NUDGE.format(n=stale), 0
@@ -368,6 +456,13 @@ class Agent:
                 finally:
                     if slow:
                         slow.cancel()
+                if self._cut:
+                    self.empty_replies += 1
+                    if empties >= 2:
+                        self.hooks.notice("Two replies in a row were cut off at the token limit in the middle of a "
+                                          "tool call, so I stopped. Nothing half-sent was run. Send a message to "
+                                          "carry on.", "warn")
+                        break
                 await self.ready()
                 continue
             if not (msg.get("content") or "").strip() or self.last_finish == "length":
@@ -380,16 +475,18 @@ class Agent:
                     break
                 self.session.add({"role": "user", "content": EMPTY_NUDGE})
                 continue
+            if not did and not told and len(msg["content"].split()) < 30 and ONLY_SAID.match(msg["content"].strip()) \
+                    and not re.search(r"\?|\b(?:would|won't|will not|can't|cannot|should|could|first|unless|permanent)\b", msg["content"].replace("’", "'"), re.I):      # that waits for them
+                told = True        # "Typing slurp10 into the promo field and pressing Apply." was all it did
+                self.session.add({"role": "user", "content": SAID_NUDGE})
+                continue
             if self._take_inbox(events=False):
-                continue           # he wrote while this reply streamed: answer him first (job notes wait for the next wake)
+                continue           # they wrote while this reply streamed: answer them first (job notes wait for the next wake)
             break
         self._maybe_warn()
 
     def _plan_open(self) -> bool:
-        """A todo plan with a step not done yet. A started recipe's board is the harness's to tick, not the model's."""
-        r = self.tools.recipe
-        if r and r.approved:
-            return False
+        """A todo plan with a step not done yet."""
         return any(s.get("status") != "done" for s in self.tools.todos)
 
     async def wake_turn(self) -> bool:
@@ -466,6 +563,21 @@ class Agent:
             await self.wake_turn()
         return []
 
+    async def _auto_judge(self, body: dict) -> bool | None:
+        """autojudge's question to this chat's own local model. None = off, not a local seat, or no answer in time."""
+        if not self.cfg.auto_judge or self.seat.provider != "local":
+            return None
+        st = self.client.state.get(self.seat_id)
+        body = {**body, "model": (st.model if st else "") or self.seat.model,
+                "_gate": {"session": f"{self.gate_session or self.session.path.stem}-asked", "class": "turn",
+                          "incognito": self.incognito}}
+        try:
+            async with asyncio.timeout(autojudge.WAIT):
+                return autojudge.verdict((await self.client.complete(self.seat, body))[0])
+        except Exception as e:                    # slow, down or odd: they are asked, as before
+            logging.getLogger("autogod").warning("auto judge: %s: %s", type(e).__name__, e)
+            return None
+
     def _mail_in(self, m: dict) -> None:
         """Another session's message: a note for the model like a job's. It wakes the UI unless the chain of agents
         answering each other has reached chatmail.HOP_CAP (the UI's mail_in hook says which)."""
@@ -495,7 +607,7 @@ class Agent:
             fn(job)
 
     def _scrub(self, text: str) -> str:
-        """His message without characters that show as nothing (pasted zero-width and tag characters), said on screen."""
+        """Their message without characters that show as nothing (pasted zero-width and tag characters), said on screen."""
         text, gone = scrub_invisible(text)
         if gone:
             self.hooks.notice(f"Removed {gone} invisible character{'' if gone == 1 else 's'} from your message "
@@ -510,9 +622,11 @@ class Agent:
         said, self.inbox = self._scrub("\n\n".join(self.inbox)), []
         notes, self.events = (self.events, []) if events else ([], self.events)
         if said and hasattr(self.hooks, "inbox_taken"):
-            self.hooks.inbox_taken()          # his mid-turn messages just reached the model: the screen marks them seen
+            self.hooks.inbox_taken()          # their mid-turn messages just reached the model: the screen marks them seen
         if events:
             self.wake.clear()
+        if said:
+            said = self._hints(said) + said
         if not notes:
             self.session.add({"role": "user", "content": f"{stamp()}\n{MIDTURN_TAG}\n\n{said}"})
             return True
@@ -527,8 +641,8 @@ class Agent:
         return True
 
     async def _at_images(self, text: str, extra: list[str] | None = None) -> tuple[str, list[dict]]:
-        """Find @image mentions in the user's text, plus the pictures he attached (extra). Allowed ones become
-        references (the same rules as the look tool); the rest are said out loud to him and to the model, so nothing
+        """Find @image mentions in the user's text, plus the pictures they attached (extra). Allowed ones become
+        references (the same rules as the look tool); the rest are said out loud to them and to the model, so nothing
         is dropped silently."""
         refs, notes, seen = [], [], set()
         for path in [m.group(1) or m.group(2) for m in IMAGE_AT.finditer(text)] + list(extra or []):
@@ -567,7 +681,10 @@ class Agent:
         name, args = qwenstyle.call(fn)       # the screen, the phone and the trail see internal names and arguments
         h = self.hooks.tool_start(name, qwenstyle.with_why(args, self.tools.lead_why))
         t0 = time.monotonic()
-        res = await self.tools.run(fn.get("name", ""), fn.get("arguments", ""))
+        if tc.get("id") in self._cut:
+            res = Result(CUT_OFF.format(name=name or "tool"), False, "FAILED", (name or "tool").upper())
+        else:
+            res = await self.tools.run(fn.get("name", ""), fn.get("arguments", ""))
         self.hooks.tool_end(h, res)
         self._note_call(name, args, res, time.monotonic() - t0)
         res.text += self._loop_note(name, args, res)
@@ -583,11 +700,12 @@ class Agent:
         try:
             bad = not res.ok and res.status not in ("DENIED", "BLOCKED")     # a no from the user or the policy is not a fault
             n = self.trail.add(name, args, not bad, secs, res.text)
-            if bad and n == 1:
-                gripes.log(self, f"{name} failed: {self.trail.calls[-1]['error'][:120]}", "auto")
-            elif bad and n == 2:
+            noise = bad and gripes.noise_failure(name, self.trail.calls[-1]["error"])   # exit code only: nothing to act on
+            if bad and n == 1 and not noise:
+                gripes.log(self, f"{name} failed: {gripes.short_error(res.text)}", "auto")
+            elif bad and n == 2 and not noise:
                 gripes.log(self, f"{name} failed {n} times in a row with the same arguments", "auto")
-            if secs > gripes.SLOW_TOOL_S:
+            if secs > gripes.SLOW_TOOL_S and name not in gripes.SLOW_SKIP:
                 gripes.log(self, f"{name} took {secs:.0f} s", "auto")
         except Exception as e:
             self._bg_failed("recording the tool call", e)
@@ -664,6 +782,9 @@ class Agent:
             for tc in calls:
                 res = results.get(id(tc))
                 # `tail` (the plan reminder) goes on the end of the newest result only: append-only, the cache prefix holds
+                if res and self.cfg.hide_secrets and self.seat.provider != "local":   # a cloud seat: secrets stay on this machine
+                    res.text, hid = redact.hide(res.text)
+                    res.text += redact.NOTE if hid else ""
                 tmsg = {"role": "tool", "tool_call_id": tc.get("id", ""),
                         "content": (res.text + (tail if tc is calls[-1] else "")) if res else
                                    "Interrupted by the user before this finished."}
@@ -687,7 +808,7 @@ class Agent:
         """max_tokens for one reply. Thinking and the answer share it, so it is big; it is only ever cut down so
         that prompt + reply fits the seat's context (with a margin) when both sizes are known. The tool definitions
         count too: a browser MCP server adds thousands of tokens of them, and leaving them out of the guess is what
-        sent a 75K prompt with a 60K reply to a 131K seat (2026-11-07)."""
+        sent a 75K prompt with a 60K reply to a 131K seat."""
         wall = max(self.cfg.max_tokens, REPLY_TOKENS)
         n_ctx = self.stats.n_ctx
         if not n_ctx:
@@ -695,7 +816,7 @@ class Agent:
         # The last request's real size already counts everything up to message ctx_msgs (tools and system prompt
         # too), so only the messages added since (a 20K-token grep, the user's new line) are guessed at, chars/3.
         # Guessing the whole chat instead put a 43K-token chat at 95K and clamped every reply to 1024 tokens
-        # (2026-11-11). With no real size yet, the guess is the whole chat.
+        # With no real size yet, the guess is the whole chat.
         st = self.stats
         if st.ctx_used and 0 < st.ctx_msgs <= len(messages):
             prompt = st.ctx_used + tok(messages[st.ctx_msgs:])
@@ -723,25 +844,20 @@ class Agent:
     def _bg_ok(self, kind: str) -> None:
         self._bg_down.discard(kind)
 
-    def _tips_hint(self) -> str:
-        """Features not set up yet, for the model to bring up only when it fits (suggest.py). Worked out once per chat:
-        a prompt that changed mid-chat would make the card read the whole conversation again."""
-        key = self.session.path
-        if getattr(self, "_tips_for", None) != key:
-            self._tips_for, self._tips_text = key, suggest.prompt_block(self.cfg)
-        return self._tips_text
-
-    def _system_text(self, see: bool) -> str:
-        """The system prompt, built ONCE per chat and then sent byte for byte. system_prompt() reads MEMORY.md, the
-        guides list and the project file from disk; built on every request, a guide that synced in, a guide the review
-        just saved or a memory line he accepted changed message 0 mid-chat and the card read the whole chat again
-        (prefix.log 2026-11-20 4:20 PM: first_change=0, +187 characters, twice). It is built again for a new or resumed
+    def _system_text(self, see: bool, st_model: str = "") -> tuple[str, str]:
+        """The system prompt, built ONCE per chat and then sent byte for byte. system_prompt() reads MEMORY.md
+        and the project file from disk; built on every request, a memory line they accepted changed message 0 mid-chat and the card read the whole chat again
+        (prefix.log  4:20 PM: first_change=0, +187 characters, twice). It is built again for a new or resumed
         chat and after a compact (the chat is read from the top then anyway), and when what it is made from changes
         for a real reason: another folder, a seat that sees or doesn't, another tool style. refresh_prompt() drops it."""
-        key = (self.session.path, see, self.tool_style, str(self.cwd), tuple(self.tools.shell[:1]), str(self.cfg.memory_dir))
+        # what the prompt says it is: the model the card reports. A request that doesn't know keeps the last one, so the
+        # prompt only changes when the card really holds another model (it reads the chat from the top then anyway)
+        model = usage.nice_model(str(st_model), "") if st_model else getattr(self, "_model_said", "")
+        self._model_said = model
+        key = (self.session.path, see, self.tool_style, str(self.cwd), tuple(self.tools.shell[:1]), str(self.cfg.memory_dir), model)
         if getattr(self, "_sys_for", None) != key:
             self._sys_for = key
-            self._sys_text = system_prompt(self.cfg.memory_dir, self.cwd, self.tools.shell, see, self.tool_style)
+            self._sys_text = system_parts(self.cfg.memory_dir, self.cwd, self.tools.shell, see, self.tool_style, model)
         else:
             guides.refresh_async()      # what system_prompt() kicks off on every build: keep the copy on disk fresh
             gripes.kick()               # for the NEXT chat, and send any gripe the core has not heard yet
@@ -754,18 +870,28 @@ class Agent:
     def payload(self, messages: list[dict], st_model: str) -> dict:
         see = self.seat.vision
         self.show_problems()
-        sysmsg = {"role": "system", "content": self._system_text(see)
-                  + self._tips_hint() + (f"\n\n{self.extra_prompt}" if self.extra_prompt else "")}
+        fixed, here = self._system_text(see, st_model)
+        here += "".join(f"\n\n{x}" for x in (ondemand.connected(self.tools.mcp), self.extra_prompt) if x)
+        sysmsg = {"role": "system", "content": fixed + "\n\n" + here}   # its size, for the reply wall
+        # Through the AUTOGOD pool: two system messages, the fixed one first, so the pool's pin on it fits a new chat
+        # from any folder (prompt.HERE). Any other server gets ONE: some chat templates refuse a second system message.
+        sysmsgs = ([{"role": "system", "content": fixed}, {"role": "system", "content": here}]
+                   if through_pool(self.seat) else [sysmsg])
         schemas = [s for s in SCHEMAS if s["function"]["name"] not in self.tool_off] if self.tool_off else SCHEMAS
+        if self.tools.mcp is not None and hasattr(self.tools.mcp, "beside_bash"):
+            schemas = self.tools.mcp.beside_bash(schemas)
         tools = [*schemas, *([LOOK_SCHEMA] if see else []),
                  *([HOME_SCHEMA] if self.tools.home is not None and "home" not in self.tool_off else []),
                  *([MESSAGE_SCHEMA] if self.mail.on() and "message" not in self.tool_off else []),
-                 *(self.tools.mcp.schemas(WHY) if self.tools.mcp is not None else [])]
+                 *([USE_SCHEMA] if getattr(self.tools.mcp, "servers", None) else [])]
         if self.tool_style == "qwen":
             tools = qwenstyle.shape(tools)
+        history = toolrepair.fill_orphans(messages)
+        if self.seat.provider == "local":
+            history = toolrepair.fill_thoughts(history)
         return {
             "model": st_model or self.seat_id,
-            "messages": [sysmsg, *vision.wire(toolrepair.fill_orphans(messages), self.policy, self.cwd, see)],
+            "messages": [*sysmsgs, *vision.wire(history, self.policy, self.cwd, see)],
             "tools": tools,
             "stream": True,
             "cache_prompt": True,
@@ -790,7 +916,7 @@ class Agent:
 
     async def _name_session(self) -> None:
         """After a new conversation's first answer: one quick request for a 3-4 word title. It used to go
-        before the first answer and cost ~4 s of the first word (timeline.py, 2026-11-15). Sent as the chat's own
+        before the first answer and cost ~4 s of the first word. Sent as the chat's own
         request, not a side one: the pool refuses a side request on a hot chat (409 side_on_hot_chat, it would wipe
         the chat's state). Built by aside(): the same payload(), thinking on, no tool_choice "none" (either one
         re-renders the prompt and breaks the cache), so it reads only the title ask and the next turn still reuses
@@ -816,7 +942,7 @@ class Agent:
         Never wakes a seat with may_wake: false unless wake_ok was granted this run (H1-02, H1-03).
         If load state is unknown or the seat may not wake, probes first to ensure it has not slept.
         A Claude or Codex seat: None, always. The helpers are a local-only feature; on a cloud seat they just don't
-        happen (Jack, 2026-11-30: "helpers skip cloud seats and just dont happen ... thats a local only feature")."""
+        happen."""
         try:
             seat = self.seat
         except Exception as e:
@@ -868,8 +994,8 @@ class Agent:
         """A helper about this very chat (tl;dr + guess, recap, memory lines, the learning review): sent as the chat's
         own request at the back of its card's line (agent class, low), saved like any request. Never side class: the
         pool refuses a side request for a chat that is hot on a card, and side_ready only sends when this chat IS the
-        hot one, so as a side request every one of them was refused or skipped (Jack, 2026-11-18). No clock either:
-        his next key cancels it."""
+        hot one, so as a side request every one of them was refused or skipped. No clock either:
+        their next key cancels it."""
         if isinstance(body.get("_gate"), dict):
             body["_gate"] = {**body["_gate"], "class": "agent", "priority": "low"}
         return body
@@ -886,8 +1012,7 @@ class Agent:
         return body
 
     async def predict(self, wait: float = 0) -> str | None:
-        """The turn just ended with a final reply. Ask for a guess at what the user types next (no tl;dr: Jack,
-        2026-11-30, "that's just stupid"). Same payload() as every other request, so the cached prefix is reused
+        """The turn just ended with a final reply. Ask for a guess at what the user types next (no tl;dr: ). Same payload() as every other request, so the cached prefix is reused
         (built by aside(), thinking stays on). No stats are taken (the stats are the real turns') and the session is not touched. Never
         wakes a seat: if it is not UP, say nothing. wait: seconds to keep asking while the seat is busy (the new
         chat's title runs right after its first reply). Cancelling this task closes the connection, so the GPU is
@@ -950,8 +1075,8 @@ class Agent:
         body = self.payload(self.session.messages, st.model)
         if tool_choice:
             body["tool_choice"] = tool_choice
-        # the prefix log's hashing and its state file run beside the request, not in front of it (6 ms on a 395K-char
-        # chat, 2026-11-21): started here, waited for once the answer is in
+        # the prefix log's hashing and its state file run beside the request, not in front of it: started here, waited
+        # for once the answer is in
         trace = self._trace_task = asyncio.ensure_future(self._trace_prefix(
             {"tools": body["tools"], "messages": list(body["messages"])}, self.stats.ctx_used, self._trace_task))
         timeline.mark("turn", "request built", self)
@@ -959,8 +1084,10 @@ class Agent:
         calls: dict[int, _ToolDelta] = {}
         t0 = time.perf_counter()
         first = None
+        t_last = t0                          # when the last chunk came: the end of the write, for its speed
         final: dict = {}
         self.last_finish = ""
+        self._cut = set()
         tokens0 = self.live_tokens
         gpu_wait = getattr(self.hooks, "gpu_wait", None)
         if gpu_wait:
@@ -985,6 +1112,7 @@ class Agent:
         timeline.mark("turn", "sent", self)
         try:
             async for ch in self._chunks(body):
+                t_last = time.perf_counter()
                 timeline.mark("turn", "line done", self)    # the pool opens the answer once a card is ours
                 if "prompt_progress" in ch:       # still reading the prompt: no words yet, only how far it is
                     timeline.mark("turn", "reading prompt", self)
@@ -1003,7 +1131,7 @@ class Agent:
                     if c.get("finish_reason"):
                         self.last_finish = c["finish_reason"]
                     # Thinking is reasoning_content on llama.cpp, but reasoning on Ollama and vLLM: read either, or an
-                    # Ollama chat showed nothing at all while the model thought (2026-12-09 first-run test).
+                    # Ollama chat showed nothing at all while the model thought (first-run test).
                     r, t, tcs = d.get("reasoning_content") or d.get("reasoning"), d.get("content"), d.get("tool_calls")
                     if (r or t or tcs) and first is None:
                         first = time.perf_counter() - t0
@@ -1017,7 +1145,7 @@ class Agent:
                         text.append(t)
                         self.hooks.text(t)
                     if tcs and hasattr(self.hooks, "calling"):
-                        self.hooks.calling()       # he is writing a tool call: no text, but not idle either
+                        self.hooks.calling()       # they are writing a tool call: no text, but not idle either
                     for tc in tcs or []:
                         slot = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "args": []})
                         if tc.get("id"):
@@ -1029,7 +1157,10 @@ class Agent:
                             slot["args"].append(f["arguments"])
                 if ch.get("timings") or ch.get("usage"):
                     final = ch
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, Exception):
+            # a stop (esc), or a stream that died part-way (the server's own error, a dropped line, no bytes for too
+            # long): the words they already saw stay in the chat, marked, so the next message picks up from them. An
+            # error used to drop them: they were on the screen and nowhere in the conversation.
             if line is not None:
                 line.cancel()
             if text or reasoning:
@@ -1053,8 +1184,13 @@ class Agent:
                 {"id": s["id"] or f"call_{stem}_{i}", "type": "function",
                  "function": {"name": s["name"], "arguments": toolrepair.clean_args("".join(s["args"]))}}
                 for i, s in sorted(calls.items())]
+            if self.last_finish == "length":      # the token wall fell inside a call: what arrived of its arguments is
+                # not JSON. clean_args closes it so the chat stays valid, which also made it runnable: a write saved
+                # half a file, a command ran half a line. Such a call is answered, never run (_run_one).
+                self._cut = {tc["id"] for tc, (_, s) in zip(msg["tool_calls"], sorted(calls.items()))
+                             if not _is_json("".join(s["args"]))}
         self.session.add(msg)
-        self._take_stats(final, first)
+        self._take_stats(final, first, t_last - t0)
         exact = int(((final.get("timings") or {}).get("predicted_n")) or ((final.get("usage") or {}).get("completion_tokens")) or 0)
         if exact:
             self.live_tokens = tokens0 + exact
@@ -1128,7 +1264,7 @@ class Agent:
 
     async def _chunks(self, body: dict) -> AsyncIterator[dict]:
         """client.stream, but a request that fails before anything came back is mended and sent again instead of
-        ending the whole turn (one 400 killed a 55-minute run on 2026-11-07). Once chunks have arrived an error
+        ending the whole turn (one 400 killed a 55-minute run on). Once chunks have arrived an error
         still raises: resending then would repeat what was already shown."""
         tries = 0
         while True:
@@ -1178,14 +1314,16 @@ class Agent:
             await self._auto_compact(force=True, tighter=tries)      # each try keeps half as much as the one before
             if self.compacts == before:
                 return None                          # nothing could be squashed or trimmed: the error stands
-            if tok(self.session.messages) >= tok(body.get("messages") or []):
+            st = self.client.state.get(self.seat_id) or SeatState()
+            new = self.payload(self.session.messages, st.model)
+            if tok(new.get("messages") or []) >= tok(body.get("messages") or []):
                 # This try kept as much as the request that just failed (the chat is at its keep floor: the minimum
-                # number of rounds, cut to MIN_CAP). Sending it again would only get the same 400 back.
+                # number of rounds, cut to MIN_CAP). Sending it again would only get the same 400 back. Request
+                # against request: the chat alone is always smaller than a request, which carries the system
+                # prompt too, so measured that way this never stopped anything.
                 return None
             s.ctx_used = self.ctx_guess()
             s.ctx_msgs = len(self.session.messages)
-            st = self.client.state.get(self.seat_id) or SeatState()
-            new = self.payload(self.session.messages, st.model)
             if "tool_choice" in body:
                 new["tool_choice"] = body["tool_choice"]
             return new
@@ -1197,9 +1335,32 @@ class Agent:
             return body
         return None
 
-    def _take_stats(self, final: dict, first: float | None) -> None:
+    def _usage_timings(self, us: dict, first: float | None, total: float | None) -> dict:
+        """OpenAI usage as llama.cpp timings, or {} (and a warning naming what came) when it lacks what that needs:
+        a usage with no prompt_tokens used to zero the context figure, which turned off the 80% auto compact."""
+        prompt, out = us.get("prompt_tokens"), us.get("completion_tokens")
+        cached = (us.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+        if not (isinstance(prompt, int) and isinstance(out, int) and isinstance(cached, int) and 0 <= cached <= prompt):
+            problems.warn(f"{self.seat.label} sent token usage AUTOGOD can't read ({json.dumps(us)[:200]}): the "
+                          "context figure falls back to total_tokens and the speed figures stay empty.",
+                          f"usage {self.seat.label}")
+            return {}
+        tm = {"cache_n": cached, "prompt_n": prompt - cached, "predicted_n": out}
+        if first is not None and total is not None and total > first and out > 1:
+            tm["predicted_ms"] = (total - first) * 1000
+            tm["predicted_per_second"] = (out - 1) / (total - first)    # the first token came at `first`, not after it
+        return tm
+
+    def _take_stats(self, final: dict, first: float | None, total: float | None = None) -> None:
         s = self.stats
         tm, us = final.get("timings") or {}, final.get("usage") or {}
+        if not tm and us:
+            # Strata's official build (saturn, GAMEBOX Qwen4) sends only OpenAI usage, no timings: every figure read 0
+            # and
+            # the reused tokens counted as read. Map usage onto timings: cached_tokens is the reuse, the rest
+            # was read. Write speed is timed here (first token to the last chunk); read speed is left out, since the
+            # first token also waits on the pool's line.
+            tm = self._usage_timings(us, first, total)
         s.requests += 1
         if first is not None:
             s.first_token_s = first
@@ -1238,8 +1399,9 @@ class Agent:
             timeline.fact("turn", self, seat=self.seat.label, card=card, prompt_tokens=prompt or None,
                           read_new=int(tm.get("prompt_n") or 0) if tm else None,
                           reused=int(tm.get("cache_n") or 0) if tm else None,
-                          read_s=round(float(tm.get("prompt_ms") or 0) / 1000, 2) if tm else None,
-                          read_tps=round(s.read_tps) if tm else None, write_tps=round(s.write_tps) if tm else None)
+                          read_s=round(float(tm["prompt_ms"]) / 1000, 2) if "prompt_ms" in tm else None,
+                          read_tps=round(s.read_tps) if "prompt_per_second" in tm else None,
+                          write_tps=round(s.write_tps) if "predicted_per_second" in tm else None)
             timeline.finish("turn", self)
         self.hooks.stats(s)
 
@@ -1280,6 +1442,11 @@ class Agent:
         self.jobs.log_dir = self.jobs_dir()
         self._snaps()
         self.tools.allowed.clear()
+        self.tools.typed = []      # another chat's words are no yes in this one
+        # the plan on the scoreboard belongs to the chat that made it. Left behind, the next chat got
+        # "[plan] Your plan still has open steps" about a plan it never made.
+        # (A resumed chat's own plan comes back with its history: ui/transcript.py.)
+        self.tools.todos = []
         self.stats.ctx_used = 0
         self.stats.cost_usd = 0.0
         self.compact_mark = 0
@@ -1319,6 +1486,14 @@ class Agent:
         """The most tokens a compact leaves word for word: KEEP_FRAC of the window (halved per `tighter`), 0 = window unknown."""
         n = self.stats.n_ctx
         return (int(n * KEEP_FRAC) >> tighter) if n else 0
+
+    def rewound(self) -> None:
+        """The chat was cut back (/rewind): the last reply's size no longer describes it, so the size is a guess again
+        until the next reply counts it, as after a compact. Left stale, a rewind out of a nearly full chat kept the
+        old percentage on the meter and squashed the short chat on the next message."""
+        self.stats.ctx_used = 0
+        self.compact_mark = 0
+        self.compact_stuck = False
 
     def _used_now(self) -> int:
         """The chat's size in tokens now: the last reply's real count plus a guess at what was added since (a 20K-token
@@ -1360,7 +1535,7 @@ class Agent:
                  "that is left of them:") + "\n" + "\n".join(keep))
 
     async def _squash(self, cut: int, task: dict | None = None, cap: int | None = None) -> bool:
-        """Replace messages[:cut] with one summary message. task = his message for a turn still in progress, kept word
+        """Replace messages[:cut] with one summary message. task = their message for a turn still in progress, kept word
         for word right after the summary (it is inside the part being summarised). What stays word for word after the
         summary is cut down to `cap` tokens (default KEEP_FRAC of the window): the start and end of an over-big message
         stay, the middle goes. False when the summary came back empty and nothing changed.
@@ -1389,14 +1564,14 @@ class Agent:
             body = self.payload(ask_msgs + [ask], st.model)
             # Not a normal turn: no tool calls, the same answer every time, its own reply budget. The tool list stays as
             # payload() built it, and so does chat_template_kwargs: enable_thinking=False re-renders the whole prompt
-            # and the card re-reads the entire chat (measured on the pool 2026-11-12: cache_n 0 with it, 99% without).
+            # and the card re-reads the entire chat (measured on the pool : cache_n 0 with it, 99% without).
             # tool_choice "none" costs the same thing for a different reason: the engine leaves the tool block out of
             # the prompt, so the request no longer starts like the chat the card holds and the whole chat is read over
-            # (measured 2026-11-14, compact torture case T: cache_n 0 and 100-110 s at 85-95K, against 31.6 s with 99%
+            # (measured , compact torture case T: cache_n 0 and 100-110 s at 85-95K, against 31.6 s with 99%
             # reused on a 30K chat). So the notes are asked for in the prompt, and tool_choice is only sent when the
             # model answered with a tool call anyway. Temperature and max_tokens do not touch the cached prefix.
             # max_tokens is the summary's own budget, not the normal reply wall: that one is cut to what is left of the
-            # window and, on a 90% full chat, is a couple of thousand tokens that thinking alone eats (measured 2026-11-14:
+            # window and, on a 90% full chat, is a couple of thousand tokens that thinking alone eats (measured :
             # 1830 allowed, empty notes). The size check below already leaves room for compact_max_tokens.
             body.update(temperature=0, max_tokens=self.cfg.compact_max_tokens)
             if no_tools:
@@ -1512,9 +1687,10 @@ class Agent:
             task = trim_msg(task, max(cap // 3, 500)) if task else None
             tail = fit(tail, max(cap - (tok(task) if task else 0), 500), protect_first=True)
             kept = tok(tail) + (tok(task) if task else 0)
-            if kept < whole * 0.98:    # a pasted file or a giant result lost its middle for good: say so (2026-11-14)
+            if kept < whole * 0.98:    # a pasted file or a giant result lost its middle for good: say so
                 self.hooks.notice(f"What stays word for word was too big ({_k(whole)}), so the middle of the biggest "
                                   f"messages was cut to fit ({_k(kept)} kept).", "warn")
+        tail = vision.mark_seen(tail)[0]     # older screenshots become notes now, while it's read from the top anyway
         self.session.replace([{"role": "user", "content": text}, *([task] if task else []), *tail])
         self.compacts += 1
         self.refresh_prompt()      # the chat is read from the top after this anyway: pick up new memory and guides
@@ -1533,6 +1709,7 @@ class Agent:
         new = fit(msgs, (s.n_ctx // 2) >> tighter, protect_first=True)
         if tok(new) > before * 0.9:
             return False
+        new = vision.mark_seen(new)[0]       # older screenshots become notes now (vision module note)
         self.session.replace(new)
         self.compacts += 1
         self.refresh_prompt()
@@ -1547,7 +1724,7 @@ class Agent:
 
     async def _auto_compact(self, force: bool = False, tighter: int = 0) -> None:
         """Before each request: past auto_compact of the context, squash the older part by itself. Between turns (or
-        with older turns to spare) it cuts like /compact; inside one long turn it keeps his message and the newest
+        with older turns to spare) it cuts like /compact; inside one long turn it keeps their message and the newest
         tool rounds and summarises the rounds before them. What is kept word for word is sized by compact_keep_tokens
         (whole turns or rounds, newest first), never less than compact_keep_turns / KEEP_ROUNDS, and never more than
         KEEP_FRAC of the window (a turn bigger than that is cut down). The size counts what was added since the last
@@ -1570,7 +1747,7 @@ class Agent:
         if found is not None and starts and found[0] == starts[-1] and hard and found[1] > hard:
             # only the turn in progress is kept and it is over the cap by itself: cutting at its start would summarise
             # the older turns and then cut the middles out of this turn's tool results (lost, never noted). Cut between
-            # its tool rounds instead, so the older turns and its older rounds go into the notes together (2026-11-14).
+            # its tool rounds instead, so the older turns and its older rounds go into the notes together.
             u = starts[-1]
             lead = tok(msgs[u])
             inner = _cut_rounds(msgs, u, max(0, budget - lead), max(0, hard - lead))

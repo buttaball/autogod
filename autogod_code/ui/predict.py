@@ -15,11 +15,14 @@ PREDICT_WAIT = 15    # seconds the guess keeps asking while the card is busy (th
 
 
 class PredictMixin:
-    """Methods CodeApp inherits (a pure move out of app.py, 2026-11-18). They share the app's state through self."""
+    """Methods CodeApp inherits (a pure move out of app.py). They share the app's state through self."""
     # -- the guess at the next message ------------------------------------------------------------
     def start_predict(self) -> None:
-        """A turn ended normally with a final reply and nothing is queued: while he reads, ask for a guess at what
-        he types next. Never while he already has text in the box."""
+        """A turn ended normally with a final reply and nothing is queued: while they read, ask for a guess at what
+        they type next. Never while they already have text in the box."""
+        eye = getattr(self, "eye", None)
+        if eye is not None and eye.hands_free:
+            return                         # /voice: nobody reads a guess, and esc only cleared it
         msgs = self.agent.session.messages
         last = msgs[-1] if msgs else {}
         if (not (self.cfg.predict or self.cfg.memory_suggest) or self.busy or last.get("role") != "assistant" or last.get("tool_calls")
@@ -38,8 +41,8 @@ class PredictMixin:
         await self._memory_offer(session, after, gen)
 
     def start_learn(self) -> None:
-        """A turn ended with real work in it, or he corrected it: the model looks back once, in this chat on this
-        seat (learn.py). Nothing shows but the one "learned:" line. His next message cancels it (start_turn)."""
+        """A turn ended with real work in it, or they corrected it: the model looks back once, in this chat on this
+        seat (learn.py). Nothing shows but the one "learned:" line. Their next message cancels it (start_turn)."""
         if not learn.trigger(self.agent):
             return
         self.run_worker(self._learn(), group="learn", exit_on_error=False)
@@ -56,7 +59,7 @@ class PredictMixin:
 
     async def _memory_offer(self, session, after: int, gen: int) -> None:
         """Once per conversation after a few turns (again only after MEM_AGAIN more): ask for lines worth keeping
-        and show them as a card. Nothing is written until he says yes to a line."""
+        and show them as a card. Nothing is written until they say yes to a line."""
         turns = sum(1 for m in session.messages if m.get("role") == "user")
         last = getattr(session, "mem_asked", 0)
         if (not self.cfg.memory_suggest or turns < MEM_MIN_TURNS
@@ -81,15 +84,15 @@ class PredictMixin:
         self.notice("kept in MEMORY.md")
 
     def cancel_predict(self, autocomplete: bool = True) -> None:
-        """Drop the request the instant he types, sends, runs a command, switches brain or conversation, or
-        interrupts: it closes the connection, so his real message never waits behind it on the GPU. The idle recap
+        """Drop the request the instant they type, sends, runs a command, switches brain or conversation, or
+        interrupts: it closes the connection, so their real message never waits behind it on the GPU. The idle recap
         request goes the same way. Typing keeps the autocomplete loop going (autocomplete=False): it is on its own
         card and fires again for the newest text the moment its answer lands."""
         if autocomplete:
             self._ac_want, self._ac_running = "", False
             self._autocomplete_gen = getattr(self, "_autocomplete_gen", 0) + 1
             self.workers.cancel_group(self, "autocomplete")
-            self.workers.cancel_group(self, "learn")       # the look back never makes his message wait
+            self.workers.cancel_group(self, "learn")       # the look back never makes their message wait
         self.recap.stop()
         self._pgen += 1
         self.workers.cancel_group(self, "predict")
@@ -110,9 +113,10 @@ class PredictMixin:
         if not server or server.lower() in ("off", "false", "no", "0"):
             return
         clean = value.strip()
-        if not clean or clean.startswith(("/", "!", "@")):
-            self._ac_want = ""
-            return
+        hands_free = getattr(getattr(self, "eye", None), "hands_free", False)
+        if not clean or clean.startswith(("/", "!", "@")) or hands_free:
+            self._ac_want = ""                      # /voice: the box fills with what they say, no guess at it; the
+            return                                  # 1660 stays free for the voice brain
         self._ac_want = value                       # every keystroke: the loop picks up the newest text
         if not self._ac_running:
             self._ac_running = True
@@ -120,7 +124,7 @@ class PredictMixin:
 
     async def _autocomplete_loop(self) -> None:
         """One guess in flight at a time, no pause needed: the moment one lands it shows (if it still fits what is
-        typed) and the next is asked for whatever he typed meanwhile. Stops once the newest text has its answer."""
+        typed) and the next is asked for whatever they typed meanwhile. Stops once the newest text has its answer."""
         gen, sent = self._autocomplete_gen, None
         try:
             while self._ac_want and self._ac_want != sent:
@@ -150,8 +154,8 @@ class PredictMixin:
             self._autocomplete_http = httpx.AsyncClient(timeout=1.5)   # a late guess still counts: stale ones are dropped below
         msgs = getattr(self.agent.session, "messages", [])
         last = next((m for m in reversed(msgs) if m.get("role") == "assistant" and str(m.get("content") or "").strip()), {})
-        ctx = str(last.get("content") or "")[-300:]           # how the last reply ended: what he's answering
-        recent = [r["text"][:200] for r in sessions.user_turns(msgs) if not r["old"]][-6:]   # how he writes
+        ctx = str(last.get("content") or "")[-300:]           # how the last reply ended: what they're answering
+        recent = [r["text"][:200] for r in sessions.user_turns(msgs) if not r["old"]][-6:]   # how they write
         try:
             res = await self._autocomplete_http.post(url, json={"prefix": prefix, "context": ctx, "recent": recent})
             return str(res.json().get("completion") or "") if res.status_code == 200 else ""

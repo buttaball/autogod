@@ -1,0 +1,36 @@
+GNOME on Wayland. Open windows: Opera GX: Home - StreamBox - Opera; ptyxis: Terminal; Spotify: Spotify
+Focused: Opera GX: Home - StreamBox - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'Home - StreamBox' (selected)
+[10] button 'New tab'
+[11] button 'Search tabs'
+[12] button 'Back'
+[13] button 'Forward' (disabled)
+[14] button 'Reload'
+[15] entry "Address bar = ''"
+[16] entry "Address field = 'https://streambox.example.com/home'"
+[17] button 'Add to bookmarks'
+[18] button 'Downloads'
+    (the web page starts here)
+[100] link 'Home'
+[101] link 'Series'
+[102] link 'Movies'
+[103] link 'My list'
+[104] button 'Search'
+[105] button 'Notifications'
+[106] button 'Profile menu'
+[107] heading 'Salt Harbor'
+    A lighthouse keeper finds a radio that only plays tomorrow's news.
+[108] button 'Play'
+[109] button 'More info'
+[110] heading 'Continue watching'
+[111] link 'Night Freight, season 2 episode 4'
+[112] link 'Orbit Diner, season 1 episode 7'
+[113] link 'Deep Trench'
+[114] heading 'Trending now'
+[115] link 'Paper Crown'
+[116] link 'The Ninth Floor'
+[117] link 'Wild Pantry'
+[118] link 'Iron Valley'
+[119] button 'Next in Trending now'

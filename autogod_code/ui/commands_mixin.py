@@ -16,15 +16,22 @@ from ..policy import code_root
 from ..prompt import memory_path
 from ..prompts import fix_prompt
 from .agentchat import AgentChat
-from .commands import COMMANDS, _help
+from .commands import _help
 from .prompt import PromptInput
 from .screens import MemoryScreen, Picker
 from .welcome_family import FamilyWelcome
 from .widgets import FileChips, Notice, card_title, why_of
 
 
+POOL_WORDS = ("on", "off", "now", "status")
+POOL_ASKING = {"on": "Lending this box's GPU to the pool...", "off": "Taking the GPU back (agents on it finish first)...",
+               "now": "Stopping the pool card now...", "status": "Asking the pool card..."}
+POOL_STATES = {"on": " (in the pool: pick its seat with /model)", "starting": " (loading the model; /pool again shows when it's on)",
+               "draining": " (agents on it finish, then it stops; /pool now stops it this second)", "off": ""}
+
+
 class CommandsMixin:
-    """Methods CodeApp inherits (a pure move out of app.py, 2026-11-18). They share the app's state through self."""
+    """Methods CodeApp inherits (a pure move out of app.py). They share the app's state through self."""
     def command_memory(self) -> None:
         """/memory: pick a memory file, open its editor."""
         self.push_screen(Picker("MEMORY", [(k, f"{k:<10} {f}") for k, f, _ in config.MEMORY_FILES]),
@@ -54,14 +61,41 @@ class CommandsMixin:
         await self.agent.jobs.stop(job)
         self.chat_note(f"■ job {job.id} · {job.title} · stopped")
 
+    async def _pool(self, word: str) -> None:
+        """/pool: runs pool_card_command + the word (the same command the cut Control Center switch ran) and says
+        what its last line reports: on, starting, draining or off."""
+        from .. import updater
+        argv = updater.split_command(self.cfg.pool_card_command) + [word]
+        worked, out = await asyncio.to_thread(updater.run, argv, None, 90)
+        last = out.strip().splitlines()[-1].strip() if worked and out.strip() else ""
+        if last in POOL_STATES:
+            self.chat_note(f"pool card: {last}" + POOL_STATES[last])
+        else:
+            self.chat_note(f"pool card: no clear answer. {out.strip()[:300] or 'it printed nothing'}", "warn")
+
     # -- commands ------------------------------------------------------------------------------
     async def command(self, line: str):
         self.cancel_predict()
         name = line[1:].split()[0].lower() if len(line) > 1 else ""
+        if getattr(getattr(self, "cfg", None), "walkup", False):    # a walk-up screen has no slash commands
+            from ..walkup import OFF_NOTE
+            self.chat_note(OFF_NOTE, "warn")
+            return
         if name in ("quit", "exit"):
             self.exit()
         elif name == "update":
             self.update.start_update()
+        elif name in ("pool", "gamebox"):     # /gamebox on: the user's name for it (starts Qwen4 on GAMEBOX)
+            word = line.split()[1].lower() if len(line.split()) > 1 else "status"
+            if word not in POOL_WORDS:
+                self.chat_note(f"Usage: /{name} on, /{name} off (agents finish first), /{name} now (stops it this "
+                               f"second), or /{name} alone for its state.", "warn")
+                return
+            if not self.cfg.pool_card_command:
+                self.chat_note("No pool card on this box: pool_card_command in ~/.autogod/config.yaml is empty.", "warn")
+                return
+            self.chat_note(POOL_ASKING[word])
+            self.run_worker(self._pool(word), exit_on_error=False)
         elif name == "status":
             self.chat_note(self.where_text())
             recs = [r for r in (timeline.newest("launch"), timeline.newest("turn")) if r]
@@ -79,6 +113,16 @@ class CommandsMixin:
             self.pick_seat()
         elif name == "effort":
             self.command_effort(line.split(None, 1)[1].strip().lower() if len(line.split(None, 1)) > 1 else "")
+        elif name == "voice":
+            word = line.split()[1].lower() if len(line.split()) > 1 else ""
+            on = {"on": True, "off": False}.get(word, not self.eye.hands_free)
+            if why := self.eye.set_hands_free(on):
+                self.chat_note(f"/voice can't start: {why}.", "warn")
+            elif on:
+                self.chat_note("Voice on. Just talk; a short pause sends it, I answer out loud, then listen again. "
+                               "Hold space or type any time. Esc or /voice stops.")
+            else:
+                self.chat_note("Voice off.")
         elif name == "new":
             if self.busy:
                 self.chat_note("Busy. esc stops the turn first.", "warn")
@@ -204,7 +248,7 @@ class CommandsMixin:
         self.push_screen(Picker(title, rows, str(self.agent.session.path)), chosen)
 
     def export_chat(self) -> None:
-        """/export: the conversation as markdown (his messages, AUTOGOD's replies, one line per tool call with its
+        """/export: the conversation as markdown (their messages, AUTOGOD's replies, one line per tool call with its
         why; the harness's own bookkeeping left out) in ~/.autogod/exports, with a chip to open it."""
         s = self.agent.session
         title = s.title or "conversation"
@@ -238,14 +282,18 @@ class CommandsMixin:
             self.chat_note("Busy. esc stops the turn first.", "warn")
             return
         self.cancel_predict()
+        row = sessions.summary(path)          # read before resuming: its title and when it was last used
         self.agent.resume(path)
         self._sent = False
         self.drop_continue()
         await self.chat.remove_children()
         self.steps = []
         self.render_history(self.agent.session.messages)
+        self.call_after_refresh(self.recount_crowded)   # a short chat brings the logo back, a long one keeps it away
         cwd = self.agent.session.meta.get("cwd", "")
-        note = f"Resumed {path.name}"
+        # its title and age, not the file name ('Resumed 20261218-183318-272e.jsonl' meant nothing)
+        note = f"Resumed: {row.title}, last used {sessions.when(row.when)}" if row and row.when and row.title \
+            else f"Resumed {path.name}"
         if cwd and Path(cwd) != self.cwd:
             note += " (it was started in another folder; tools work here. /status shows it)"
         self.chat_note(note)
@@ -254,7 +302,7 @@ class CommandsMixin:
         self.draw_brief()
         self.input_label()
         self.sync_newchat()
-        self.recap.show_stored()                    # where he left off, as a RECAP box at the end
+        self.recap.show_stored()                    # where they left off, as a RECAP box at the end
 
     async def new_conversation(self, incognito: bool = False, doctor: bool = False):
         self.cancel_predict()
@@ -318,13 +366,6 @@ class CommandsMixin:
     def open_memory(self, key: str):
         cap = next(c for k, _, c in config.MEMORY_FILES if k == key)
         self._open_editor(key, memory_path(self.cfg.memory_dir, key), cap)
-
-    def open_dream(self):
-        """The last dream entry, read from the copy (dreams.latest refreshed it)."""
-        self._open_editor("Last dream (a copy, edits are not kept)", dreams.cache_path(), 20000)
-
-    def open_guide(self, name: str):
-        self._open_editor(name, guides.learned_path(name), guides.BODY_MAX + 300)
 
     def _open_editor(self, title: str, path: Path, cap: int):
         try:

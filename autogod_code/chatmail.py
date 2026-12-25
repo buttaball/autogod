@@ -1,11 +1,11 @@
-"""Sessions on every machine messaging each other through the core (Jack, 2026-12-07; server side:
+"""Sessions on every machine messaging each other through the core (server side:
 autogod_server/core/relay.py).
 
 A window's Mailman checks in every SYNC_S seconds with the chat it has open (id, title, machine, seat, busy) and gets
 the mail waiting for it. Each piece becomes a note for the model, like a finished job's: handed over between tool
 rounds while a turn runs, or it wakes an idle window. It is acked on the next check-in, never before it was handed on.
 
-hops: a chat Jack typed in sends with 0; a chat a message woke sends with that message's hops + 1. Mail at HOP_CAP or
+hops: a chat the user typed in sends with 0; a chat a message woke sends with that message's hops + 1. Mail at HOP_CAP or
 past it is still handed over but wakes nothing, so two agents can't run each other in circles: the window says so.
 """
 from __future__ import annotations

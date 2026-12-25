@@ -7,14 +7,13 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from textual.screen import ModalScreen
 from textual.widgets import Static
 
-from .. import atpick, qwenstyle, chatmail, telegram, timeline
+from .. import atpick, hands, qwenstyle, chatmail, telegram, timeline
 from ..llm import SeatDown
 from ..tools import Result, open_artifact
 from .prompt import PromptInput
-from .screens import ApproveScreen, Confirm
+from . import okay
 from .widgets import Answer, FileChips, Fold, StageCard, Thinking, ToolCard, UserMsg, code_blocks, is_update, paths_in, step_note, tag, user_label, why_of
 from .working import Working
 
@@ -27,16 +26,16 @@ SHELL_KEEP = 4000    # how much of a "!" command output the model is told about 
 
 
 class TurnMixin:
-    """Methods CodeApp inherits (a pure move out of app.py, 2026-11-18). They share the app's state through self."""
+    """Methods CodeApp inherits (a pure move out of app.py). They share the app's state through self."""
     def inbox_taken(self) -> None:
-        """Hook: the messages he sent mid-turn reached the model between tool rounds: say so on their bubbles."""
+        """Hook: the messages they sent mid-turn reached the model between tool rounds: say so on their bubbles."""
         for m in self.unseen:
             if m.is_attached:
                 m.bubble.border_title = tag(f"{user_label(self.cfg.name)} · seen", right=True)
         self.unseen = []
 
     def give_back(self) -> None:
-        """A stop landed before the model read what he sent mid-turn. Those messages go back into the box, unsent, and
+        """A stop landed before the model read what they sent mid-turn. Those messages go back into the box, unsent, and
         their bubbles leave the chat: a bubble that stays looks sent, and the tip says "Nothing you typed is lost".
         Attachments that were waiting go back on the message too."""
         rows, self.unseen = self.unseen, []
@@ -69,6 +68,8 @@ class TurnMixin:
         self.cur_think = self.cur_answer = None
         self.plan_mode, self.plan_buf, self.cur_plan = None, "", None
         self.set_phase("waiting for 1st token")
+        if (dup := self._duplex()) is not None:
+            dup.step_start()
 
     def _fold(self) -> Fold:
         """The folded line for the stretch of work going on now. Anything mounted since the last one (an update, a note,
@@ -103,6 +104,8 @@ class TurnMixin:
                 self.cur_think = self._fold_in(Thinking())
             self.motion.add(f"think-{id(self.cur_think)}", self.cur_think.tick)
         self.cur_think.add(d)
+        if (dup := self._duplex()) is not None:
+            dup.doing("thinking it through")
         self._follow()
 
     def text(self, d):
@@ -115,8 +118,15 @@ class TurnMixin:
             return
         if self.cur_answer is None:
             self.cur_answer = self._mount(Answer())
+            self.cur_answer.add_class("live")   # no frame while it streams: an update settling as one line must not drop two rows
         self.cur_answer.add(d)
+        if (dup := self._duplex()) is not None:
+            dup.written(d)                      # said out loud while it is still being written
         self._follow()
+
+    def _duplex(self):
+        """The open-mic /voice (duplex.py) while it is on, else None."""
+        return getattr(getattr(self, "eye", None), "duplex", None)
 
     def _plan(self, d: str) -> str:
         """A reply that opens with <plan>...</plan> shows the plan as a PLAN card; the rest is the answer."""
@@ -148,13 +158,16 @@ class TurnMixin:
         if self.cur_think is not None:
             self.cur_think.done()
         said = "".join(self.cur_answer.buf) if self.cur_answer is not None else ""
+        if (dup := self._duplex()) is not None:
+            dup.used(msg.get("tool_calls"))
+            dup.step_end(bool(msg.get("tool_calls")))
         if self.cur_answer is not None:
             if msg.get("tool_calls") and is_update(said):
                 self.cur_answer.as_update()                   # on the way to a tool call: an update, not the answer
                 self.said, self.said_at = True, time.monotonic()
             else:
                 self.cur_answer.done()
-                self.cur_answer.bubble.styles.border = None   # the live gradient stops when he stops writing
+                self.cur_answer.bubble.styles.border = None   # the live gradient stops when they stop writing
                 self._file_chips(self.cur_answer)
         if msg.get("tool_calls") and not said.strip() and (not self.said or time.monotonic() - self.said_at >= SILENT_AFTER):
             self._why_update(msg["tool_calls"])     # the first silent step, or minutes of silence since the last update
@@ -184,7 +197,7 @@ class TurnMixin:
     def calling(self):
         if self.cur_think is not None and not self.cur_think.t1:
             self.cur_think.done()
-        self.set_phase("writing")       # he is writing a tool call
+        self.set_phase("writing")       # they are writing a tool call
 
     def tool_start(self, name, args):
         if self.cur_think is not None:
@@ -202,6 +215,7 @@ class TurnMixin:
                     + (f" ({why_of(args)})" if why_of(args) else "") + ". It keeps going; check in if that looks wrong.")
         if why_of(args):
             self.whys[id(card)] = why_of(args)
+            self.say_step(why_of(args))
         if name == "job" and isinstance(a, dict) and a.get("action") == "wait" and str(a.get("id", "")).isdigit():
             self.job_waits[id(card)] = int(a["id"])
         if name == "bash":
@@ -254,6 +268,7 @@ class TurnMixin:
     async def on_prompt_input_submitted(self, e: PromptInput.Submitted):
         self.cancel_predict()
         box = self.query_one("#prompt", PromptInput)
+        held = (list(box.pastes), list(box.images))      # expand_paste uses them up (see cloud_ok below)
         text, said = box.expand_paste(e.value)
         box.value = ""
         box.close_menu()
@@ -263,6 +278,10 @@ class TurnMixin:
         if not self.agent.incognito and text != getattr(self, "_fix_sent", None):    # incognito: the prompt is not kept in the up-arrow history file either; nor is a FIX chat's long first message
             box.record_history(text)
         self.bar_flash()               # one flash of the frame: sent
+        if text.startswith("!") and getattr(self.cfg, "walkup", False):
+            from ..walkup import OFF_NOTE
+            self.chat_note(OFF_NOTE, "warn")
+            return
         if text.startswith("!"):
             self.shell_run(text[1:].strip())      # shell mode: runs here, never goes to the model as a prompt
             return
@@ -270,7 +289,12 @@ class TurnMixin:
             await self.command(text)
             return
         if not self.cloud_ok(e.value):
+            # the message is back in the box as they typed it, [paste N] and [image N] marks included: they have to
+            # still stand for something. With the lists already emptied, a yes sent the bare mark to the model
+            # and the pasted text or the screenshot was gone.
+            box.pastes[:], box.images[:] = held
             return
+        self.agent.tools.he_typed(e.value)        # the box as typed, pastes still [paste N] marks: a pasted page isn't them asking
         self._sent = True
         self.sync_newchat()
         files, self.attach = self.attach, []
@@ -283,9 +307,9 @@ class TurnMixin:
                 model_text += "\n\n" + "\n\n".join(atpick.listing(d, pol.blocked_file, pol.blocked_dir) for d in md)
         shown = said + ("\n+ " + ", ".join(Path(f).name for f in files) if files else "")
         if self.busy and not files:
-            self.agent.inbox.append(model_text)      # he reads it between tool rounds and answers without stopping
+            self.agent.inbox.append(model_text)      # they read it between tool rounds and answers without stopping
             row = self._mount(UserMsg(shown, who=self.cfg.name))
-            row.raw, row.raw_files = text, []        # what give_back() puts in the box again if he stops first
+            row.raw, row.raw_files = text, []        # what give_back() puts in the box again if they stop first
             self.unseen.append(row)
             return
         if self.busy:
@@ -300,10 +324,9 @@ class TurnMixin:
         self.start_turn(model_text, files)
 
     def cloud_ok(self, raw: str) -> bool:
-        """The privacy gate, at send and not at switch (Jack, 2026-11-18: "the warning should show up ... when you send
-        a chat to the model, not when you're shift tabbing through it, because you get stuck"). On a cloud model, a
+        """The privacy gate, at send and not at switch. On a cloud model, a
         chat with messages this provider has not been sent yet asks first; no keeps the message in the box, unsent, so
-        he can switch away. Incognito never sends to the cloud. A yes covers what was unseen at that moment."""
+        they can switch away. Incognito never sends to the cloud. A yes covers what was unseen at that moment."""
         seat = self.agent.seat
         if seat.provider == "local":
             return True
@@ -318,12 +341,11 @@ class TurnMixin:
             return False
         # asks whenever messages this provider has not been sent yet would go: a chat it never had, or what was said
         # on another model since its last turn (a provider that had the chat once used to skip the prompt, and then
-        # took the newer local messages unasked: Jack, 2026-11-18: "the warning only works on the codex model")
+        # took the newer local messages unasked: )
         from ..engines.turn import unseen
         key = (str(sess.path), seat.provider, len(sess.messages))
         ok = self.__dict__.setdefault("_cloud_yes", set())
-        # a fresh chat asks too: the first send to a cloud model in any chat is a yes/no (Jack, 2026-11-18: "still not
-        # getting that warning on the anthropic models. everytime even on fresh new chats")
+        # a fresh chat asks too: the first send to a cloud model in any chat is a yes/no
         had = seat.provider in sess.engines
         if (had and not unseen(sess, seat.provider)) or key in ok:
             return True
@@ -338,9 +360,8 @@ class TurnMixin:
             else:
                 self.chat_note(f"Not sent. Your message is still in the box; shift+tab to a local model to keep "
                                "this chat on your machines.", "info")
-        self.push_screen(Confirm(f"Send this chat to {who}?",
-                                 f"{seat.label} is a cloud model. {what} to {who}'s servers, "
-                                 "where it may be kept. Your memory files and AUTOGOD's own prompt do not go."), answer)
+        okay.yes_no(self, f"Send this chat to {who}?", f"{seat.label} is a cloud model. {what} to {who}'s servers, "
+                    "where it may be kept. Your memory files and AUTOGOD's own prompt do not go.", answer)
         return False
 
     # -- "!" shell mode ------------------------------------------------------------------------------
@@ -399,16 +420,254 @@ class TurnMixin:
         else:
             (session or self.agent.session).add({"role": "user", "content": note})
 
+    def _give_notes(self) -> None:
+        """What was noted while it was busy ("!" commands, a job they called off): the model hears of it now."""
+        for note in self.shell_pending:
+            self.agent.session.add({"role": "user", "content": note})
+        self.shell_pending = []
+
+    def speak_url(self) -> str:
+        """Where talk back goes: config speak_url, else while /voice is on the Kokoro beside the speech server."""
+        from .. import speak
+        url = getattr(self.cfg, "speak_url", "")
+        if url or not getattr(getattr(self, "eye", None), "hands_free", False):
+            return url
+        return speak.beside(getattr(self.cfg, "voice_server", ""))
+
+    def say_answer(self) -> None:
+        """Read the last answer aloud (config speak_url, or /voice; speak.py). Never blocks, never raises."""
+        if (dup := self._duplex()) is not None:
+            dup.turn_done()                         # it was said as it was written
+            return
+        url = self.speak_url()
+        if not url or self.is_headless:
+            return
+        last = next((m for m in reversed(self.agent.session.messages) if m.get("role") == "assistant"
+                     and str(m.get("content") or "").strip()), None)
+        if last is None:
+            return
+        text = str(last.get("content") or "")
+        if getattr(getattr(self, "eye", None), "hands_free", False):
+            from .. import speak
+            text = speak.gist(text)                 # /voice: two sentences at most, the rest stays on screen
+        try:
+            self._speaker().say(text)
+        except Exception as e:
+            self.notify_once("speak", f"talk back failed: {type(e).__name__}: {e}")
+
+    def say_step(self, why: str) -> None:
+        """Talk back during a turn: each step's few words ("checking the brain's health") as it starts. A step
+        waits for the one being said; only the newest waits. The answer cuts in when it comes."""
+        if (dup := self._duplex()) is not None:
+            dup.working_on(why)
+            return
+        if not why or not self.speak_url() or self.is_headless:
+            return
+        if getattr(getattr(self, "eye", None), "hands_free", False):
+            # /voice doesn't read the steps; the first one says what it's on (the voice brain's line, asked for when
+            # the turn started), else a word of filler, so the quiet isn't dead air
+            if self._voice_filled:
+                self._voice_comment(why)
+                return
+            import random
+            from .. import speak
+            self._voice_filled = True
+            self._voice_said_at = time.monotonic()
+            why = random.choice(speak.FILLERS)
+        try:
+            self._speaker().step(why)
+        except Exception as e:
+            self.notify_once("speak", f"talk back failed: {type(e).__name__}: {e}")
+
+    def _voice_comment(self, why: str) -> None:
+        """/voice, a long turn: a step after COMMENT_EVERY quiet seconds gets the voice brain to say how it's going,
+        from the latest step notes ("Found the config, editing it now"). Never two at once; a late line is dropped."""
+        from .. import voicebrain
+        self._voice_whys.append(why)
+        if (self._voice_commenting
+                or time.monotonic() - self._voice_said_at < voicebrain.COMMENT_EVERY):
+            return
+        import threading
+        self._voice_commenting = True
+        turn, whys = self._voice_turn, list(self._voice_whys)
+
+        def fetch():
+            line = voicebrain.comment(whys)
+            try:
+                self.call_from_thread(self._say_comment, line, turn)
+            except Exception:
+                self._voice_commenting = False
+
+        threading.Thread(target=fetch, daemon=True, name="voice-comment").start()
+
+    def _say_comment(self, line: str, turn: int) -> None:
+        self._voice_commenting = False
+        if not line or turn != self._voice_turn or not self.busy:
+            return                                   # the answer beat it, or a new turn started
+        self._voice_said_at = time.monotonic()
+        try:
+            self._speaker().step(line)
+        except Exception as e:
+            self.notify_once("speak", f"talk back failed: {type(e).__name__}: {e}")
+
+    def _speaker(self):
+        """The one Speaker, built on first use; its words light up in #caption as they are said."""
+        from .. import speak
+        url = self.speak_url()
+        voice_name = getattr(self.cfg, "speak_voice", "") or ("" if self.cfg.speak_url else speak.VOICE_MODE_VOICE)
+        if self.speaker is None or self.speaker.url != url:
+            def word(sentence: str, k: int) -> None:
+                try:
+                    self.call_from_thread(self.caption_word, sentence, k)
+                except Exception:
+                    pass
+
+            def done() -> None:
+                try:
+                    self.call_from_thread(self.caption_word, "", -1)
+                except Exception:
+                    pass
+            self.speaker = speak.Speaker(url, voice_name,
+                                         device=getattr(self.cfg, "speaker_device", ""), on_word=word, on_done=done)
+        return self.speaker
+
+    def caption_word(self, sentence: str, k: int) -> None:
+        """The caption over the input: words already said in white, the one being said lit, the rest dim.
+        An empty sentence hides it."""
+        from rich.text import Text
+        from .widgets import ACCENT, BG, INK, MUTED
+        eye = getattr(self, "eye", None)
+        if eye is not None and eye.hands_free:
+            eye.bar.said(sentence, k)                 # the bar over the desktop: they may be in another window
+        if eye is not None and eye.hands_free and (orb := eye.orb()) is not None:
+            orb.captions.said(sentence, k)            # /voice: live captions under the orb, word by word
+            return
+        found = self.query("#caption")
+        if not found:
+            return
+        cap = found.first()
+        if not sentence:
+            cap.display = False
+            return
+        t = Text(justify="center")
+        for i, w in enumerate(sentence.split()):
+            if i:
+                t.append(" ")
+            t.append(w, style=f"bold {BG} on {ACCENT}" if i == k else (f"bold {INK}" if i < k else MUTED))
+        cap.update(t)
+        cap.display = True
+
+    def hush(self) -> None:
+        """Stop reading aloud now (a new turn, the mic opening, esc)."""
+        if getattr(self, "speaker", None) is not None:
+            self.speaker.stop()
+        for cap in self.query("#caption"):
+            cap.display = False
+
+    _voice_filled = False      # /voice: this turn has said its "working on it"
+    _voice_turn = 0
+    _voice_said_at = 0.0       # /voice: when the voice brain last spoke in this turn
+    _voice_commenting = False
+    _voice_whys: list = []
+
     def start_turn(self, text: str, files: list | None = None):
-        self.agent.relay_hops = 0                 # he spoke: what this chat sends next starts a fresh chain
+        self._voice_filled = False
+        if (eye := getattr(self, "eye", None)) is not None and eye.hands_free:
+            eye.caption_you(text, True)               # typed or heard, their message heads the captions
+        self._voice_whys = []
+        self._voice_turn += 1
+        if (dup := self._duplex()) is not None:
+            dup.turn_start(text)
+        self.agent.relay_hops = 0                 # they spoke: what this chat sends next starts a fresh chain
+        self.hush()
         self.cancel_predict()
-        self.turn_worker = self.run_worker(self._turn(text, files or []), group="turn", exit_on_error=False)
+        quick = getattr(getattr(self, "eye", None), "hands_free", False) and not files
+        lane = dup is not None and text in dup.lane.armed and not files
+        self.agent.tools.heard(hands.heard(dup.meant(text)) if lane else "")        # never the sentence before, and never typed or pasted words
+        work = self._voice_quick_or_turn(text) if quick or lane else self._turn(text, files or [])
+        self.turn_worker = self.run_worker(work, group="turn", exit_on_error=False)
+
+    async def _voice_quick_or_turn(self, text: str):
+        """/voice: small talk and quick general questions are answered by the chat's own model with
+        a short prompt (voicebrain.quick_answer); anything about doing, checking, their machines or now goes to the
+        big brain as a normal turn. Both land in the chat, so the big brain sees the whole talk."""
+        from .. import voicebrain
+        self.busy = True                          # the mic waits while the voice brain thinks
+        if (dup := self._duplex()) is not None and text in dup.lane.armed:
+            try:                                  # opening and pressing by name needs no model at all (ui/lane.py)
+                done = await dup.lane.run(text)
+            except asyncio.CancelledError:
+                self.busy = False
+                self._give_notes()
+                self.give_back()
+                raise
+            if done is not None:
+                self.busy = False
+                if done:
+                    self._after_quick()
+                else:
+                    await self._turn(text, [])    # half done: that needs thought, not small talk
+                return
+        try:
+            said = await asyncio.to_thread(voicebrain.quick_answer, self._quick_brain(), text,
+                                           list(self.agent.session.messages))
+        except asyncio.CancelledError:             # esc or "never mind" while it thinks: never left busy for good
+            self.busy = False
+            self._give_notes()
+            self.give_back()
+            raise
+        except Exception:
+            said = ""
+        if not said:
+            self.busy = False
+            await self._turn(text, [])            # no await between: the mic never sees a gap
+            return
+        self.agent.session.add({"role": "user", "content": text})
+        self.agent.session.add({"role": "assistant", "content": said})
+        a = self._mount(Answer())
+        a.buf = [said]
+        a.done()
+        self.busy = False
+        if (dup := self._duplex()) is not None:
+            dup.say(said)
+        else:
+            self.say_answer()
+        self._after_quick()
+
+    def _quick_brain(self):
+        """The chat's own seat, asked without the long prompt and without thinking. '' when it is down, busy or slow: the
+        full turn has it then."""
+        a, loop = self.agent, asyncio.get_running_loop()
+        st = a.client.state.get(a.seat_id)
+
+        def ask(messages: list) -> str:
+            from .. import voicebrain
+            if st is None or not st.up or a.seat.provider != "local":
+                return ""
+            body = {"model": st.model or a.seat.model, "messages": messages, "stream": True, "max_tokens": 90, "temperature": 0.3,
+                    "cache_prompt": True, "chat_template_kwargs": {"enable_thinking": False},
+                    "_gate": {"session": f"{a.gate_session or a.session.path.stem}-quick", "class": "turn", "incognito": a.incognito}}
+            got = asyncio.run_coroutine_threadsafe(a.client.complete(a.seat, body), loop)
+            try:
+                return got.result(voicebrain.QUICK_TIMEOUT)[0]
+            except BaseException:
+                got.cancel()
+                raise
+        return ask
+
+    def _after_quick(self) -> None:
+        """What came in while the voice brain or the instant lane had the turn."""
+        if self.agent.inbox:                      # said while it was thinking: a turn of its own, not stranded
+            self._late_turn()
+        elif self.queue:
+            self.start_turn(*self.queue.pop(0))
 
     def start_wake(self):
         """A background job ended and no turn is running: let the brain report it or carry on (no user bubble)."""
         if self.busy:
             return
         self.busy = True
+        self.agent.tools.heard("")                # nobody said this one: their last sentence is no yes for it
         self.cancel_predict()
         self.turn_worker = self.run_worker(self._turn(None, [], wake=True), group="turn", exit_on_error=False)
 
@@ -500,13 +759,15 @@ class TurnMixin:
             self.set_phase("")
             self.input_label()
             self.run_worker(self.refresh_git(), group="git", exit_on_error=False)
-            for note in self.shell_pending:          # "!" commands run during the turn: the model hears of them now
-                self.agent.session.add({"role": "user", "content": note})
-            self.shell_pending = []
+            self._give_notes()
             quiet = wake and self.agent.agents.wake_quiet()      # woken by agent results: the fleet's one ping covers it
+            if how == "Failed" and not wake and (dup := self._duplex()) is not None:       # the chat isn't on their screen in /voice
+                dup.say("The model isn't answering, so that didn't get done." if down else "The model cut out on me, so that didn't get done. Say it again.")
             if how != "Stopped" and ran:
                 if not quiet or how == "Failed":
                     self.done_ping()
+                if how == "Done" and not wake:
+                    self.say_answer()
                 spent = time.monotonic() - self._turn_t0
                 if how == "Failed":
                     self.tg(f"❌ AUTOGOD failed after {telegram.took(spent)}: {telegram.first_line(err or 'no reason given')}",
@@ -521,8 +782,7 @@ class TurnMixin:
         if self.busy:
             return                                   # a queued command (compact) started its own work
         if self.agent.inbox:                         # sent too late for the turn that just ended (or it failed)
-            said, self.agent.inbox = "\n\n".join(self.agent.inbox), []
-            self.start_turn(said)
+            self._late_turn()
         elif self.queue:
             self.start_turn(*self.queue.pop(0))      # a queued message goes first: no guess, nothing to wait behind
         elif ok and self.agent.events:
@@ -531,17 +791,30 @@ class TurnMixin:
             self.start_predict()
             self.start_learn()
 
+    def _late_turn(self) -> None:
+        """What they sent mid-turn and the model never picked up becomes a turn of its own. Its bubbles are that turn's
+        message now, sent like any other: left in `unseen`, a stop took them out of the chat and put their words
+        back in the box as unsent, with the message already in the conversation (so they sent it twice)."""
+        said, self.agent.inbox = "\n\n".join(self.agent.inbox), []
+        self.unseen = []
+        self.start_turn(said)
+
     def _close_streams(self):
         for w in (self.cur_think, self.cur_answer):
             if w is not None:
                 w.done()
 
     def action_interrupt(self):
+        self.hush()
         self.cancel_predict()
+        eye = getattr(self, "eye", None)
+        if eye is not None and eye.hands_free:      # esc leaves /voice too, and still stops a turn
+            eye.set_hands_free(False)
+            self.chat_note("Voice off.")
         if self._ask is not None:
             self._ask.cancel()
-        if isinstance(self.screen, ApproveScreen):
-            self.screen.dismiss("no")
+        if self._okay is not None:
+            self._okay.dismiss("no")
         if self.shell_worker is not None and not self.shell_worker.is_finished:
             self.shell_worker.cancel()           # esc / ctrl+c stops a "!" command first
             return
@@ -551,19 +824,26 @@ class TurnMixin:
     async def _compact(self):
         self.busy = True
         self.set_phase("compacting")
+        self.working = self._mount(Working())       # the live "compacting 12s" line: the phase shows nowhere else
+        self.motion.add("working", self.working.tick)
+        self.call_after_refresh(self.working.redraw)    # its first frame says compacting, not thinking
+        how = "Failed"
         try:
             self.chat_note(await self.agent.compact())
+            how = "Done"
         except asyncio.CancelledError:
+            how = "Stopped"
             self.give_back()
             self.chat_note("Compact stopped; nothing changed.", "warn")
             raise
         except Exception as e:
             self.chat_note(f"Compact failed: {e}", "warn")
         finally:
+            self.motion.drop("working")
+            self.working.finish(how)
             self.busy = False
             self.set_phase("")
             if self.agent.inbox:
-                said, self.agent.inbox = "\n\n".join(self.agent.inbox), []
-                self.start_turn(said)
+                self._late_turn()
             elif self.queue:
                 self.start_turn(*self.queue.pop(0))

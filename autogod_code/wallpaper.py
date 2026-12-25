@@ -94,8 +94,8 @@ def smoke_tick(app, tier: str, every: int = 2) -> None:
 
 def refresh_inside(box, moved: float = 0) -> None:
     """The box scrolled: its children slid but the smoke stays put on the screen, and their drawn lines still
-    carry the smoke from where they were. Redraw the smoke widgets in it (the smoke holds still while he
-    scrolls, so nothing else would until the hold ran out). Only the ones on screen or sliding onto it: a long
+    carry the smoke from where they were. Redraw the smoke widgets in it (the smoke holds still while they
+    scroll, so nothing else would until the hold ran out). Only the ones on screen or sliding onto it: a long
     chat has hundreds above and below, and refreshing each cost 80 ms a scroll step at 400 rows. `moved` is how
     far the box scrolled (rows, signed): regions are still from before the scroll here, so the window is the
     box's own rows pushed that far, plus a row to spare. A row that scrolls into view later is redrawn by that
@@ -117,7 +117,7 @@ def refresh_inside(box, moved: float = 0) -> None:
 
 
 _cover: list = []   # a full-column cover, as a weakref: what it hides needs no smoke. Nothing calls cover() since
-                    # the Control Center was cut (2026-11-30); kept for the next thing that covers the column.
+                    # the Control Center was cut; kept for the next thing that covers the column.
 
 
 def cover(page) -> None:
@@ -151,7 +151,7 @@ def _refresh_all() -> None:
         if not w.is_mounted:
             continue
         if host is None or page in w.ancestors:
-            w.refresh()
+            getattr(w, "smoke_moved", w.refresh)()     # the /voice orb redraws only what changed
         else:                                   # the host keeps its side bands; whatever it lies over, nothing
             _smoke_refresh(w, hide if w is host else host.region)
     on = tendrils.active()
@@ -314,7 +314,7 @@ class SmokedStatic(Smoked, Static):
 # ---- smoke ---------------------------------------------------------------------------------------
 _GRAY: dict[tuple[int, int], Style] = {}       # (gray, pulse step) -> style
 # An incognito chat darkens the smoke to this share of its brightness, so the screen itself says this chat is not kept
-# (Jack, 2026-11-18: "we also need a visual change for incognito, something like darker smoke"). The brain-switch
+# The brain-switch
 # pulse still flashes at full strength over it.
 DARK_K = 0.45
 _DARK = [1.0]
@@ -336,8 +336,7 @@ def set_dark(on: bool) -> bool:
 
 # ---- the brain switch pulse ----------------------------------------------------------------------
 # All of the smoke flashes blue when the brain changes (shift+tab, the picker, the app tool), so the switch is felt
-# and not only read off the chat bar. The blue is the old GOD MODE glow's peak, back from v1.69.0 (Jack, 2026-11-16:
-# "pulse bright blue ... the same God code color blue ... so it actually felt like something was changing").
+# and not only read off the chat bar. The blue is the old GOD MODE glow's peak, back from v1.69.0.
 PULSE = (170, 222, 250)
 PULSE_FIRE = (255, 196, 110)   # the ember theme flashes its own amber instead: a blue flash there is a different app
 PULSE_UP = 0.1                 # seconds up to the top
@@ -366,7 +365,7 @@ def pulse_step() -> int:
 
 
 # The smoke comes up out of the dark when the window opens instead of landing at full strength the moment its
-# canvases are ready (Jack: fade in instead of pop in). Same half second as the new-chat tendrils' fade, and
+# canvases are ready (fade in instead of pop in). Same half second as the new-chat tendrils' fade, and
 # quantised the same way, so a step draws its own lines and the strip caches still hit.
 FADE_SECS = 0.5
 FADE_STEPS = 10
@@ -423,7 +422,7 @@ def _fire(g: int) -> tuple[int, int, int]:
 
 
 TINT = (0.94, 1.0, 1.10)   # the smoke's cool cast: red pulled down, blue lifted, the same share at every weight
-                           # (Jack, 2026-11-16: "just the tiniest blue tint"; it was +3 on blue, which read as gray)
+                           # (it was +3 on blue, which read as gray)
 
 
 def smoke_style(g: int, sx: int, sy: int) -> Style:

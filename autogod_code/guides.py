@@ -4,32 +4,36 @@ Three roots: the user's own (<memory_dir>/guides/), the ones the agent wrote its
 and the ones that ship with the app (autogod_code/guides/). A guide is name.md, or a folder name/ with index.md
 plus page files. The first lines carry `description: ...` (one line, what it covers: the model matches on it).
 A personal guide beats a learned one, a learned one beats a built-in one of the same name.
-The prompt lists name + description only; the guide tool loads the text, and saves or patches learned ones.
+None of it is in the system prompt: a message that a guide fits carries its name + description (hint()), and the guide
+tool finds, loads, saves or patches.
 
 Learned guides keep every version they replace in .journal.json next to them, so any of it can be put back
 (undo_learned). Nothing here ever writes in memory_dir: that folder is the user's brain.
 
-Learned guides are shared across machines (Jack, 2026-11-15): the AUTOGOD core on the server owns them (shared.py
+Learned guides are shared across machines: the AUTOGOD core on the server owns them (shared.py
 is the wire). Every read here is of the local copy in ~/.autogod/guides/learned/, which sync() refreshes from the
 core; every change goes to the core first and, when it does not answer, is made locally and waits in the outbox
 (.outbox.jsonl in that folder) until it does. The first contact uploads what the core does not have yet."""
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import re
 import threading
 import time
 from pathlib import Path
 
-from . import problems, recipes, shared
+from . import problems, shared
 from .config import HOME, machine_name, make_private
 
 BUILTIN = Path(__file__).parent / "guides"
 LEARNED = HOME / "guides" / "learned"   # the agent's own guides, never in memory_dir
 _DEFAULT = LEARNED                      # sharing is only for the real folder (a check that points LEARNED elsewhere stays local)
 OUTBOX = ".outbox.jsonl"                # changes the core has not heard yet, oldest first
+SYNCED = ".synced.json"                 # what each one read when it last matched the core: anything else is a hand edit
 JOURNAL = ".journal.json"               # every version of them, oldest first
-REVIEWS = ".reviews.json"              # what the look back at a turn did, per day: {"2026-11-15": {"saved": 1, ...}}
+REVIEWS = ".reviews.json"              # what the look back at a turn did, per day: {"": {"saved": 1, ...}}
 CAP = 12000      # characters in one load
 NAME_MAX = 48    # a guide name, as a file name
 DESC_MAX = 200
@@ -37,6 +41,7 @@ BODY_MAX = 8000
 KEEP = 20        # versions kept per guide
 KEEP_ALL = 200   # entries kept in the journal
 KEEP_DAYS = 14   # days of review counts kept
+HINT_MIN = 6.0   # match(): the least score that names a guide on a message by itself
 
 
 def roots(memory_dir: Path | None) -> list[Path]:
@@ -46,7 +51,9 @@ def roots(memory_dir: Path | None) -> list[Path]:
 
 def _slug(name: str) -> str:
     """A guide name as a file name: lowercase words joined by single dashes ('' when nothing is left)."""
-    return re.sub(r"-{2,}", "-", re.sub(r"[^a-z0-9]+", "-", str(name).strip().lower())).strip("-")[:NAME_MAX]
+    # cut, then strip: cut last, a long name could end on its 48th character with a dash, and every later call
+    # (which slugs the name again) then looked for a different file
+    return re.sub(r"-{2,}", "-", re.sub(r"[^a-z0-9]+", "-", str(name).strip().lower())).strip("-")[:NAME_MAX].strip("-")
 
 
 def _read(p: Path, blocked=None, missing_ok: bool = False) -> str:
@@ -129,15 +136,65 @@ def index(memory_dir: Path | None, blocked=None) -> list[tuple[str, str, list[st
     return out
 
 
-def prompt_block(memory_dir: Path | None, blocked=None) -> str:
-    """The `# Guides` block for the system prompt; '' when there are none."""
-    rows = index(memory_dir, blocked)
+# Words that say nothing about which guide fits.
+_COMMON = frozenset("""a about after again all also an and any are as at back be been before but by can check checking could did do does
+doing done dont each every find for from get getting give go going good got had has have he help her here him his how i if in into
+is isnt it its ive just keep know let lets like look looking make makes making me more my need new no not now of off ok okay
+on one only or other our out over please put right run running same see set she should show so some start still stop take tell than that
+thats the their them then there these they thing things think this those to too try trying up us use used user using very via want
+wants was way we were what whats when where which while who why will with work working would yeah yes you your""".split())
+HINT_TAG = "[guides:"     # starts the block hint() puts in front of a message (sessions.BLOCKS keeps it off the screen)
+HINTS = 3                 # guides named on one message at most
+
+
+def _words(text: str) -> set[str]:
+    out = set()
+    for w in re.findall(r"[a-z0-9]+", text.lower().replace("'", "")):
+        if len(w) < 3 or w in _COMMON:
+            continue
+        for end in ("ing", "ed", "es", "s"):       # scraping / scraped / scrapes: one word
+            if w.endswith(end) and len(w) - len(end) >= 4:
+                w = w[:-len(end)]
+                break
+        out.add(w[:-1] if w.endswith("e") and len(w) > 4 else w)
+    return out
+
+
+def match(memory_dir: Path | None, text: str, blocked=None, n: int = HINTS, loose: bool = False) -> list[tuple[str, str]]:
+    """[(name, description)] of the guides that fit text, best first. A word few guides have counts for more, one in
+    the guide's name counts double. loose (the model searched on purpose): one shared word is enough."""
+    want = _words(text)
+    rows = [(name, desc, _words(name), _words(desc)) for name, desc, _ in index(memory_dir, blocked)] if want else []
+    have = {w: sum(w in a or w in b for _, _, a, b in rows) for w in want}
+    scored = []
+    for name, desc, a, b in rows:
+        hit = want & (a | b)
+        score = sum(math.log(1 + len(rows) / have[w]) * (2 if w in a else 1) for w in hit)
+        if hit and (loose or (len(hit) >= 2 and hit & a and score >= HINT_MIN)):
+            scored.append((score, name, desc))
+    scored.sort(key=lambda r: (-r[0], r[1]))
+    if not loose and scored:
+        scored = [r for r in scored if r[0] >= scored[0][0] * 0.6]      # far behind the best one: noise
+    return [(name, desc) for _, name, desc in scored[:n]]
+
+
+def hint(memory_dir: Path | None, text: str, blocked=None, seen: str = "") -> str:
+    """The block that goes in front of a message a guide fits ('' when none does), with no blank line in it. The guides
+    used to be listed in the system prompt: 15,000 characters in every chat, and every guide learned changed it, so the
+    card read the whole prompt again. seen: what the chat already holds, so none is named twice."""
+    rows = [(n, d) for n, d in match(memory_dir, text, blocked) if f"\n{n}: " not in seen]
     if not rows:
         return ""
-    found = find(memory_dir, blocked)
-    tag = {n: "(recipe, installs a feature) " if recipes.is_recipe(_read(p, blocked, missing_ok=True)) else ""
-           for n, p in found.items()}
-    return "# Guides\nOpen one with the guide tool.\n" + "\n".join(f"{n}: {tag.get(n, '')}{d}" for n, d, _ in rows)
+    return f"{HINT_TAG} these may fit; open one with the guide tool if it does]\n" + "\n".join(
+        f"{n}: {' '.join(d.split())}" for n, d in rows) + "\n\n"
+
+
+def lookup(memory_dir: Path | None, text: str, blocked=None) -> str:
+    """The guide tool's action find: the closest guides, or the names there are."""
+    rows = match(memory_dir, text, blocked, 8, loose=True)
+    if rows:
+        return "\n".join(f"{n}: {d}" for n, d in rows)
+    return f"No guide matches {text!r}. Guides: " + (", ".join(n for n, _, _ in index(memory_dir, blocked)) or "(none)")
 
 
 def load(memory_dir: Path | None, name: str, page: str = "", blocked=None) -> tuple[bool, str]:
@@ -146,8 +203,7 @@ def load(memory_dir: Path | None, name: str, page: str = "", blocked=None) -> tu
     target_name = (name or "").strip().lower()
     hit_key = next((k for k in found if k.lower() == target_name), None)
     if hit_key is None:
-        rows = index(memory_dir, blocked)
-        return False, "No guide named %r. Guides:\n" % name + "\n".join(f"{n}: {d}" for n, d, _ in rows)
+        return False, f"No guide named {name!r}. Closest:\n" + lookup(memory_dir, str(name or ""), blocked)
     p = found[hit_key]
     pages = _pages(p.parent) if p.name == "index.md" else []
     _used(p, hit_key)
@@ -187,7 +243,7 @@ def load(memory_dir: Path | None, name: str, page: str = "", blocked=None) -> tu
 
 def topic(memory_dir: Path | None, word: str, blocked=None) -> tuple[bool, str]:
     """/help <word> for the user: the page of AUTOGOD's own manual (or any guide, or a page of one) that matches word,
-    the same text the model reads (Jack, 2026-11-18: one source for him and the model). An exact page or guide name
+    the same text the model reads (one source for them and the model). An exact page or guide name
     wins, then one that starts with word, then one that contains it. Not counted as a use. (found, text)."""
     w = _slug(word)
     found = find(memory_dir, blocked)
@@ -543,19 +599,69 @@ def _migrate() -> bool:
     return True
 
 
+def _sum(text: str) -> str:
+    return hashlib.sha1(text.strip().encode("utf-8")).hexdigest()
+
+
+def _take_hand_edits() -> None:
+    """A learned guide changed or added by hand in its folder (the /guides editor, Obsidian) goes in the outbox like
+    any other change. The core never heard of those, so the next sync put its older text back over them."""
+    known = _load_json(LEARNED / SYNCED, dict)
+    waiting = {_slug(d.get("name") or "") for d in shared.outbox_read(LEARNED / OUTBOX)}
+    last = {str(e.get("name") or ""): e.get("text") for e in _journal()}
+    changed = False
+    for p in _items(LEARNED):
+        name, text = _slug(p.stem), _read(p) if p.suffix == ".md" else ""
+        if not text or not name or name in waiting or known.get(p.stem) == _sum(text):
+            continue
+        if str(last.get(name) or "").strip() == text:       # AUTOGOD's own change (it is in the history), or a plain copy
+            continue
+        if not known and name not in last:                  # the first run of this check, and no history to go by: the
+            continue                                        # core's list says what it is (_apply keeps it if it's new)
+        m = re.match(r"---\n.*?\n---\n*", text, re.S)
+        body = text[m.end():].strip() if m else text
+        if not body:
+            continue
+        if len(body) > BODY_MAX:
+            problems.warn(f"The guide {p.stem} is {len(body):,} characters; shared guides hold {BODY_MAX:,}. Your version "
+                          f"stays in {p} on this machine only until it is shorter.", f"guide-long {p.stem}")
+            continue
+        _queue({"op": "put", "name": name, "description": _description(text), "body": body})
+        known[p.stem] = _sum(text)
+        changed = True
+    if changed:
+        _write(LEARNED / SYNCED, json.dumps(known))
+
+
+def _too_long(p: Path) -> bool:
+    """A hand edit too long to share: _take_hand_edits said so, and the core's copy does not go over it."""
+    text = _read(p, missing_ok=True)
+    m = re.match(r"---\n.*?\n---\n*", text, re.S)
+    return len(text[m.end():].strip() if m else text) > BODY_MAX
+
+
 def _apply(st: dict) -> None:
-    """Make the local copy match the core's: its guides, their history, today's counts."""
+    """Make the local copy match the core's: its guides, their history, today's counts. A file the core never had
+    stays (it was dropped in by hand and is still on its way there); one the core deleted goes here too."""
     gs = st.get("guides") if isinstance(st.get("guides"), dict) else {}
+    known = _load_json(LEARNED / SYNCED, dict)
+    had = {str(e.get("name") or "") for e in _journal()} | set(known)
     for n, text in gs.items():
         p = LEARNED / f"{_slug(n)}.md"
-        if _read(p, missing_ok=True) != str(text).strip():
+        if _read(p, missing_ok=True) != str(text).strip() and not _too_long(p):
             _write(p, str(text))
     for p in _items(LEARNED):
-        if p.suffix == ".md" and p.stem not in gs:
+        if p.suffix != ".md" or p.stem in gs or _too_long(p):
+            continue
+        twin = LEARNED / f"{_slug(p.stem)}.md"
+        if _slug(p.stem) in gs and p.samefile(twin):        # Foo.md is foo.md on Windows
+            continue
+        if p.stem in had or _slug(p.stem) in gs:
             try:
                 p.unlink()
             except OSError:
                 pass
+    _write(LEARNED / SYNCED, json.dumps({_slug(n): _sum(str(t)) for n, t in gs.items()}))
     _write(LEARNED / JOURNAL, json.dumps(st.get("journal") or [], ensure_ascii=False))
     _write(LEARNED / REVIEWS, json.dumps(st.get("reviews") or {}))
 
@@ -572,6 +678,8 @@ def sync(force: bool = False) -> bool:
             if force:
                 shared.forget_down()
             _last_sync = time.monotonic()
+            if shared.state().get("migrated"):        # before that, _migrate uploads everything here anyway
+                _take_hand_edits()
             if not _flush() or not _migrate():
                 return False
             r = shared.call("GET", "/guides/state", params={"etag": "" if force else shared.state().get("guides_etag", "")})

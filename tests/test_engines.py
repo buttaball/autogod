@@ -120,7 +120,7 @@ def test_claude_empty_mcp_file():
 
 
 def test_claude_gets_the_config_servers():
-    """config.yaml's mcp_servers go to the Claude seat too (Jack, 2026-11-30); tools/trust are AUTOGOD's own keys."""
+    """config.yaml's mcp_servers go to the Claude seat too; tools/trust are AUTOGOD's own keys."""
     servers = {"chrome": {"command": ["cmd", "/c", "C:\\bin\\chrome-mcp.cmd"], "tools": ["click"], "trust": ["click"]},
                "desktop": {"command": "uvx windows-mcp", "env": {"A": "1"}}}
     got = json.loads(cl.mcp_config(servers).read_text(encoding="utf-8"))
@@ -226,7 +226,7 @@ def live_turn(tmp_path, prompt, sid="", chat="c1", argv=None):
 
 
 def test_live_process_takes_turn_after_turn(tmp_path):
-    """One process per chat: the second turn reuses it; a changed command line starts a new one (Jack, 2026-11-30)."""
+    """One process per chat: the second turn reuses it; a changed command line starts a new one."""
     async def go():
         try:
             a = await live_turn(tmp_path, "one").run()

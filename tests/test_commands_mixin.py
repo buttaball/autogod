@@ -183,3 +183,42 @@ def test_diff_shows_the_last_turns_changes():
     h = Host()
     h.diff_text = "--- a.py"
     assert ("diff", "--- a.py") in run(h, "/diff").log
+
+
+def test_pool_runs_the_card_command_with_the_word(monkeypatch):
+    from autogod_code import updater
+    seen = []
+    monkeypatch.setattr(updater, "run", lambda argv, cwd, timeout: (seen.append(argv), (True, "x\nstarting"))[1])
+    h = Host()
+    h.cfg.pool_card_command = ["switch.sh"]
+    h.run_worker = lambda coro, **kw: h.later.append(coro)
+    h.later = []
+    run(h, "/pool ON")
+    asyncio.run(h.later.pop())
+    assert seen == [["switch.sh", "on"]]
+    assert h.notes()[-1][1].startswith("pool card: starting")
+    seen.clear()
+    run(h, "/pool")
+    asyncio.run(h.later.pop())
+    assert seen == [["switch.sh", "status"]]
+
+
+def test_pool_says_when_the_answer_is_not_a_state(monkeypatch):
+    from autogod_code import updater
+    monkeypatch.setattr(updater, "run", lambda argv, cwd, timeout: (False, "ssh: no route to host"))
+    h = Host()
+    h.cfg.pool_card_command = ["switch.sh"]
+    h.later = []
+    h.run_worker = lambda coro, **kw: h.later.append(coro)
+    run(h, "/pool off")
+    asyncio.run(h.later.pop())
+    assert h.notes()[-1] == ("warn", "pool card: no clear answer. ssh: no route to host")
+
+
+def test_pool_refuses_bad_words_and_a_box_with_no_card():
+    h = Host()
+    h.cfg.pool_card_command = ["switch.sh"]
+    assert run(h, "/pool maybe").notes()[-1][0] == "warn"
+    h = Host()
+    h.cfg.pool_card_command = ""
+    assert "pool_card_command" in run(h, "/pool on").notes()[-1][1]

@@ -70,16 +70,19 @@ class VoiceCtl:
             self._talk_drop()
 
     def _talk_open(self) -> bool:
+        self.app.hush()                  # it stops talking when you start
         self._talk_gen += 1
         gen = self._talk_gen
         t: voice.Talk = voice.Talk(self.app.cfg.voice_server,
                        lambda text, final: self.app.call_from_thread(self._talk_text, t, gen, text, final),
-                       lambda s: self.app.call_from_thread(self.app.notify, f"Voice: {s}"))
+                       lambda s: self.app.call_from_thread(self.app.notify, f"Voice: {s}"),
+                       device=getattr(self.app.cfg, "mic_device", ""))
         t.before = ""
         t.on_level = self._mic_level
         try:
             t.open()
         except Exception as e:
+            t.cancel()                           # a half-open mic is closed, never left for the garbage pass
             self.app.notify(f"The mic didn't open: {e}", severity="warning")
             return False
         self.talk = t

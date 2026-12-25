@@ -9,10 +9,9 @@ tiniest art, on a short window, or after a click on it (config `banner: false`),
 the user's name at the right; whichever does not fit is dropped.
 A shimmer sweeps across: slow and occasional when idle, continuous while AUTOGOD is thinking
 (the real app's busy flag is followed).
-Welcome-screen only (v1.118.0): it shows on a new chat and leaves with the first message, the letters fading
+Welcome-screen only (v1.118.0): it shows on a new chat and leaves once the chat grows up to it (v1.192.0; it left with the first message before), fading
 into the background and then the empty rows sliding shut so the chat rises instead of jumping; a new chat brings
-it back the same way in reverse (Jack, 2026-11-20: "it should just automatically disappear whenever you type your
-first message. But I don't want it to just like zap away. I need it to fade out."). Effects off = instant.
+it back the same way in reverse. Effects off = instant.
 """
 
 from __future__ import annotations
@@ -80,7 +79,7 @@ def _clear(art: dict) -> set:
     """(row, col) cells kept free of smoke: within one cell of the letters, and the speed lines' own cells only.
     The lines used to get the same one-cell halo, and since the bars sit one or two cells apart that halo closed
     over every gap between them: at 130 columns the art is 130 wide, so the whole band around the logo went black
-    and the smoke only showed in the last dozen columns each side (Jack: fill it in up there). The letters keep
+    and the smoke only showed in the last dozen columns each side. The letters keep
     their halo, so the words still read clean against the smoke."""
     got = _CLEAR.get(id(art))
     if got is None:
@@ -227,11 +226,11 @@ class Banner(Widget):
         if hasattr(self.app, "busy"):            # the real app: follow its thinking flag
             self.busy = bool(self.app.busy)
         if self._show != self._show_to:          # fading out after the first message (or in on a new chat); runs
-            step = 1 / (FADE_S * FPS)            # even while he types, it is a one-off and short
+            step = 1 / (FADE_S * FPS)            # even while they type, it is a one-off and short
             self._show = min(self._show_to, self._show + step) if self._show_to > self._show else max(self._show_to, self._show - step)
             self._settle()
         motion = getattr(self.app, "motion", None)
-        if getattr(motion, "held", False):       # he is typing: nothing behind the input moves (Motion.hold)
+        if getattr(motion, "held", False):       # they are typing: nothing behind the input moves (Motion.hold)
             return
         tier = getattr(motion, "tier", "full") if motion is not None else "full"
         if tier == "off":

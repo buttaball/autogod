@@ -5,8 +5,9 @@ Commands can touch any file, so in a git repo the turn's first command takes a g
 (`git stash create`: a commit object, nothing in the tree or the stash list changes); when the turn ends, the files
 commands changed are noted with a fingerprint of how they were left. /undo puts those back from the snapshot,
 skipping any file changed again since. Files a command made are listed, never deleted (a download or a build can be
-big and wanted). Outside a git repo, command changes can't be undone, and /undo says so. Files git doesn't track are
-not covered.
+big and wanted). Outside a git repo, command changes can't be undone, and /undo says so; the same when git cannot
+take the snapshot (a merge with conflicts open, another git command holding the index): never a guess from HEAD.
+Files git doesn't track are not covered.
 """
 from __future__ import annotations
 
@@ -27,6 +28,12 @@ def _git(root: str | Path, *args: str) -> bytes | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 else None
+
+
+def _checked_out(root: str | Path, rev: str, rel: str) -> bytes | None:
+    """A file from a commit as git would write it to disk. `git show` gives the stored form: with core.autocrlf (Git
+    for Windows' default) /undo put a CRLF file back with every line ending changed."""
+    return _git(root, "cat-file", "--filters", f"{rev}:{rel}")
 
 
 def _text(b: bytes | None) -> str:
@@ -96,7 +103,7 @@ class Snapshots:
             rel = p.resolve().relative_to(Path(g["root"]).resolve()).as_posix()
         except (OSError, ValueError):
             return None
-        return _git(g["root"], "show", f"{g['snap']}:{rel}")
+        return _checked_out(g["root"], g["snap"], rel)
 
     def save_after(self, p: Path) -> None:
         if not self.turns:
@@ -120,9 +127,19 @@ class Snapshots:
         if "git" in t:
             return
         root = _text(_git(cwd, "rev-parse", "--show-toplevel")).strip()
-        snap = (_text(_git(root, "stash", "create")).strip() or _text(_git(root, "rev-parse", "HEAD")).strip()) if root else ""
+        if not root:
+            t["git"] = {}                         # not a repo: command changes can't be undone
+            return
+        made = _git(root, "stash", "create")
+        if made is None:
+            # git could not take the snapshot: a merge with conflicts still open, another git command holding the
+            # index lock, no commits yet. HEAD is NOT a stand-in for it: against HEAD every file they had already
+            # changed counts as "changed by a command", and /undo wrote HEAD over that work.
+            t["git"], t["nosnap"] = {}, True
+            return
+        snap = _text(made).strip() or _text(_git(root, "rev-parse", "HEAD")).strip()   # nothing to stash: the tree is HEAD
         if not snap:
-            t["git"] = {}                         # not a repo (or one with no commits): command changes can't be undone
+            t["git"], t["nosnap"] = {}, True
             return
         others = _text(_git(root, "ls-files", "--others", "--exclude-standard", "-z")).split("\0")
         t["git"] = {"root": root, "snap": snap, "untracked": sorted(x for x in others if x)}
@@ -135,7 +152,9 @@ class Snapshots:
             return
         root, mine = Path(g["root"]), {_key(k) for k in t["files"]}
         cmd: dict[str, str | None] = {}
-        for rel in _text(_git(root, "diff", "--name-only", "-z", g["snap"])).split("\0"):
+        # --no-renames: a renamed file is its old name gone and its new name made. Paired up as one rename, only the
+        # new name was listed, so /undo never put the old file back
+        for rel in _text(_git(root, "diff", "--name-only", "--no-renames", "-z", g["snap"])).split("\0"):
             if rel and _key(root / rel) not in mine:
                 cmd[str(root / rel)] = _print(root / rel)
         now = {x for x in _text(_git(root, "ls-files", "--others", "--exclude-standard", "-z")).split("\0") if x}
@@ -183,12 +202,13 @@ class Snapshots:
                 out.append(f"skipped {p} (changed again since that turn)")
                 continue
             rel = p.relative_to(g["root"]).as_posix() if Path(g["root"]) in p.parents else p.name
-            data = _git(g["root"], "show", f"{g['snap']}:{rel}")
+            mode = _text(_git(g["root"], "ls-tree", g["snap"], "--", rel)).split()[:1]
+            data = (_git(g["root"], "show", f"{g['snap']}:{rel}") if mode == ["120000"]
+                    else _checked_out(g["root"], g["snap"], rel))
             if data is None:
                 out.append(f"skipped {p} (no copy from before)")
                 continue
             p.parent.mkdir(parents=True, exist_ok=True)
-            mode = _text(_git(g["root"], "ls-tree", g["snap"], "--", rel)).split()[:1]
             if mode == ["120000"]:                  # a symlink: put the link back, never write through the current one
                 if p.is_symlink() or p.exists():
                     p.unlink()
@@ -204,7 +224,9 @@ class Snapshots:
         for key in t.get("cmd_new") or []:
             out.append(f"left {key} (a command made it; not deleted)")
         if "git" in t and not g:
-            out.append("commands ran outside a git repo: what they changed can't be undone")
+            out.append("git could not take its snapshot before this turn's commands ran (a merge with conflicts open, "
+                       "another git command running, or no commits yet): what they changed can't be undone"
+                       if t.get("nosnap") else "commands ran outside a git repo: what they changed can't be undone")
         self.turns.remove(t)
         return out
 

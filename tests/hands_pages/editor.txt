@@ -1,0 +1,10 @@
+GNOME on Wayland. Open windows: org.gnome.TextEditor: shopping.txt - Text Editor; ptyxis: Terminal
+Focused: org.gnome.TextEditor: shopping.txt - Text Editor
+Its app: Text Editor
+-- in that window --
+[100] button 'Open'
+[101] button 'New Tab'
+[102] button 'Save'
+[103] button 'Main Menu'
+[104] page tab 'shopping.txt' (selected)
+[105] text "Text = 'milk\neggs\nbread'" (focused)

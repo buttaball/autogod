@@ -1,4 +1,4 @@
-"""What a stranger's /help lists and what their /update does (2026-12-09 first-run test)."""
+"""What a stranger's /help lists and what their /update does (first-run test)."""
 from types import SimpleNamespace
 
 from autogod_code import site
@@ -68,3 +68,8 @@ def test_public_update_runs_the_installer_into_the_same_folders(tmp_path, monkey
     assert cmd[3:] == ["sh", str(venv.parent), str(link.parent)]
     monkeypatch.setattr(pub, "__file__", str(tmp_path / "src" / "autogod_code" / "site.py"))   # built from source
     assert pub.default_update_command() == []
+
+
+def test_pool_is_listed_only_where_a_card_can_be_lent():
+    assert "pool" not in _names(shown(SimpleNamespace(family=False, core_url="", pool_card_command="")))
+    assert "pool" in _names(shown(SimpleNamespace(family=False, core_url="", pool_card_command=["x"])))

@@ -1,9 +1,7 @@
 ---
 description: Talk instead of type: hold space in the chat bar, talk, let go. The words stream into the input box as you speak (Kyutai STT on this computer's NVIDIA GPU; nothing leaves it).
-kind: recipe
 needs: an NVIDIA graphics card (about 2.5 GB of its memory while voice is on), a microphone, about 8 GB free disk
 size: about 7 GB (PyTorch with CUDA about 4.5 GB, Kyutai's speech model 2.3 GB)
-done_if: {python} -m autogod_code.voice test --no-start
 ---
 # Voice
 
@@ -18,7 +16,11 @@ with no talking, to give the graphics card back. If a Kyutai server is already r
 
 If step 2 can't find a microphone on Linux, the mic reader needs the PortAudio library from the system
 (Fedora: portaudio, Debian and Ubuntu: libportaudio2). Tell the user to install it (it needs their password),
-then recipe check.
+then run that step again.
+
+Set it up by running each step's `do` with bash, then its `check`; a step is done only when its check exits 0.
+{python} means the Python running AUTOGOD (sys.executable), {venvdir:kyutai} means ~/.autogod/kyutai/venv, and
+{venv:kyutai} is its Python (bin/python, or Scripts\python.exe on Windows).
 
 1. Find an NVIDIA graphics card
    check: nvidia-smi -L

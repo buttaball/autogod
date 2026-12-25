@@ -1,5 +1,4 @@
-"""Scrolling up while a reply streams, and highlighting text in the chat (Jack, 2026-12-05: "i cant scroll while hes
-printing", "it doesnt let me just drag my cursor and copy"). Mouse events go through App.on_event, the way the terminal
+"""Scrolling up while a reply streams, and highlighting text in the chat. Mouse events go through App.on_event, the way the terminal
 driver sends them (Pilot's mouse helpers skip it)."""
 import asyncio
 
@@ -92,10 +91,10 @@ def test_wheel_lets_go_while_streaming_and_a_drag_copies_without_clicking(tmp_pa
     asyncio.run(run())
     assert out["following"]
     stick, rows_up = out["after_wheel"]
-    assert not stick and rows_up >= 2                 # let go, and the stream did not pull him back down
+    assert not stick and rows_up >= 2                 # let go, and the stream did not pull them back down
     assert out["held_still"]
     assert out["copied_live"].startswith("word0")    # letting go of a drag copies it
-    assert out["follows_after"]                      # at the bottom when he let go: it follows again
+    assert out["follows_after"]                      # at the bottom when they let go: it follows again
     assert out["card_after_drag"] is False           # a drag over a card is not a click on it
     assert out["copied_card"].strip()
     assert out["focus_after_drag"] == "prompt"

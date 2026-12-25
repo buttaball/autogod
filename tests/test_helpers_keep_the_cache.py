@@ -1,7 +1,7 @@
 """The helpers about a chat (title, tl;dr + guess, recap, memory lines, the welcome list) must not change anything the
-chat template puts before the conversation. The template on Jack's cards writes "Reasoning effort is set to xhigh..."
+chat template puts before the conversation. The template on the user's cards writes "Reasoning effort is set to xhigh..."
 as the first line of the prompt only when thinking is on, so a thinking-off helper made the card read the whole chat
-again, and again for his next message (2026-11-20: 59,860 and 67,889 tokens, 43 s and 49 s)."""
+again, and again for their next message (59,860 and 67,889 tokens, 43 s and 49 s)."""
 import asyncio
 import inspect
 import json
@@ -52,6 +52,7 @@ def test_every_chat_helper_is_sent_with_thinking_as_the_turn_has_it(tmp_path):
 
     a.side_ready = ready
     a.client.complete = complete
+    a.client.state = {"s": SeatState(model="m")}      # one record per seat: the turn and every helper read the name there
 
     async def go():
         await a._name_session()

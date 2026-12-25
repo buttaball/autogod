@@ -40,7 +40,7 @@ class TabTitle:
 
     def tick(self, frame: int) -> None:
         app = self.app
-        approving = bool(app.screen_stack) and type(app.screen).__name__ == "ApproveScreen"
+        approving = getattr(app, "_okay", None) is not None
         if approving:
             text, ring = "AUTOGOD · needs you", "4"
         elif app.busy:

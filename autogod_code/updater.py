@@ -88,10 +88,6 @@ def split_command(value) -> list[str]:
         return text.split()
 
 
-def command_text(value) -> str:
-    return " ".join(split_command(value))
-
-
 def _kill_tree(proc: subprocess.Popen) -> str:
     """Stop a command and everything it started. Returns "" when that worked, else why it didn't."""
     try:
@@ -206,6 +202,7 @@ class UpdateState:
 
 
 SUPERVISED_ENV = "AUTOGOD_SUPERVISED"    # set in a copy that a waiting first copy started (Windows)
+HANDOFF_ENV = "AUTOGOD_RESTART_ENV"      # ...with the file that copy leaves its AUTOGOD_* settings in for the next one
 RESTART_CODE = 75                         # a supervised copy exits with this to be started again
 
 
@@ -215,7 +212,7 @@ def reexec() -> None:
 
     Windows has no real exec: os.execv starts a new process and ends this one, so the shell that launched AUTOGOD
     wakes up and reads the console beside the new copy, and every mouse move lands in the shell as typed junk
-    (Jack, 2026-11-18: "it starts spamming it when I move my cursor"). So there the first copy stays as a quiet
+So there the first copy stays as a quiet
     parent that waits (supervise), and a later restart is asked of it with RESTART_CODE."""
     argv = list(getattr(sys, "orig_argv", None) or [sys.executable, *sys.argv])
     argv[0] = sys.executable
@@ -227,6 +224,7 @@ def reexec() -> None:
     if os.name != "nt":
         os.execv(sys.executable, argv)
     if os.environ.get(SUPERVISED_ENV):
+        _leave_env()
         sys.exit(RESTART_CODE)                          # the waiting parent starts the new copy
     sys.exit(supervise(argv))
 
@@ -234,7 +232,7 @@ def reexec() -> None:
 def should_supervise() -> bool:
     """Start as the thin waiting parent? Windows, the app in a terminal, not already a copy a parent started. The
     parent used to be whatever copy ran first, kept after its first /update with the whole old app still loaded
-    (Jack, 2026-11-18: "so many dead harness copies that look alive": a 483 MB parent beside a 249 MB app). Now
+    (a 483 MB parent beside a 249 MB app). Now
     the first process starts the app as its child before importing anything big, so it stays a few MB."""
     if os.name != "nt" or os.environ.get(SUPERVISED_ENV):
         return False
@@ -255,12 +253,54 @@ def supervise(argv: list[str]) -> int:
     """Run argv in this console and wait, again each time it exits with RESTART_CODE; its last exit code. Ctrl+C
     belongs to the copy on screen, so this one ignores it while it waits."""
     import signal
+    import tempfile
     old = signal.signal(signal.SIGINT, signal.SIG_IGN)
-    env = {**os.environ, SUPERVISED_ENV: "1"}
+    fd, handoff = tempfile.mkstemp(prefix="autogod-restart-", suffix=".json")
+    os.close(fd)
+    env = {**os.environ, SUPERVISED_ENV: "1", HANDOFF_ENV: handoff}
     try:
         while True:
             rc = subprocess.call(argv, env=env)
             if rc != RESTART_CODE:
                 return rc
+            env = _inherit(env, handoff)
     finally:
         signal.signal(signal.SIGINT, old)
+        try:
+            os.unlink(handoff)
+        except OSError:
+            pass
+
+
+def _leave_env() -> None:
+    """What a real exec hands on by itself: this copy's AUTOGOD_* settings, left for the next one. The waiting parent
+    starts every copy with the environment it had at the very start, so what the app set before a restart was lost
+    on Windows: AUTOGOD_AGREED (the launch agreement came up again after every /update), AUTOGOD_RESUME (the chat
+    was not reopened), a family copy's "already updated" mark."""
+    path = os.environ.get(HANDOFF_ENV)
+    if not path:
+        return
+    try:
+        import json
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({k: v for k, v in os.environ.items() if k.upper().startswith("AUTOGOD_")}, f)
+    except OSError:
+        pass                                            # the restart still happens, as before
+
+
+def _inherit(env: dict, handoff: str) -> dict:
+    """The next copy's environment: the parent's, with every AUTOGOD_* setting as the copy that just ended left it
+    (set, changed or removed). Nothing left behind = unchanged."""
+    try:
+        import json
+        with open(handoff, encoding="utf-8") as f:
+            left = json.load(f)
+        open(handoff, "w").close()                      # read once: the next restart leaves its own
+    except (OSError, ValueError):
+        return env
+    if not isinstance(left, dict):
+        return env
+    out = {k: v for k, v in env.items() if not k.upper().startswith("AUTOGOD_")}
+    out.update({str(k): str(v) for k, v in left.items()})
+    out[SUPERVISED_ENV], out[HANDOFF_ENV] = "1", handoff
+    return out

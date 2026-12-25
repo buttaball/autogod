@@ -1,0 +1,43 @@
+GNOME on Wayland. Open windows: Opera GX: Inbox (3) - Mail - Opera; ptyxis: Terminal; Spotify: Spotify
+Focused: Opera GX: Inbox (3) - Mail - Opera
+Its app: Opera GX
+-- in that window --
+[1] page tab 'Inbox (3) - Mail' (selected)
+[10] button 'New tab'
+[11] button 'Search tabs'
+[12] button 'Back'
+[13] button 'Forward' (disabled)
+[14] button 'Reload'
+[15] entry "Address bar = ''"
+[16] entry "Address field = 'https://mail.example.com/inbox'"
+[17] button 'Add to bookmarks'
+[18] button 'Downloads'
+    (the web page starts here)
+[100] button 'Compose'
+[101] entry "Search mail = ''"
+[102] link 'Inbox 3'
+[103] link 'Starred'
+[104] link 'Sent'
+[105] link 'Drafts 1'
+[106] link 'Spam'
+[107] link 'Trash'
+[108] button 'Refresh'
+[110] check box 'Select message from Priya'
+[111] button 'Star'
+[112] link 'Priya Nair, Group project slides, can you finish slide 4 tonight, 9:14 PM, unread'
+[113] check box 'Select message from Northmart'
+[114] button 'Star'
+[115] link 'Northmart, Your order has shipped, arriving Saturday, 6:02 PM, unread'
+[116] check box 'Select message from Registrar'
+[117] button 'Star'
+[118] link 'Registrar, Spring registration hold, action needed, 3:40 PM, unread'
+[119] check box 'Select message from Coach Dan'
+[120] button 'Star'
+[121] link 'Coach Dan, Saturday practice moved to 10, 11:25 AM'
+[122] check box 'Select message from Mom'
+[123] button 'Star'
+[124] link 'Mom, flight times for the holidays, Yesterday'
+[125] check box 'Select message from StreamBox'
+[126] button 'Star'
+[127] link 'StreamBox, Your receipt for December, Yesterday'
+[128] button 'Older'
