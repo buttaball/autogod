@@ -1,10 +1,10 @@
 # AUTOGOD installer for Windows. Run it again any time to update.
-#   irm https://raw.githubusercontent.com/jackdavisonpowell-eng/autogod/main/install/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/buttaball/autogod/main/install/install.ps1 | iex
 # It installs into its own folder (%LOCALAPPDATA%\AUTOGOD) and adds one command, `autogod`, to your user PATH.
 # Nothing else on your PC is touched. Uninstall: delete %LOCALAPPDATA%\AUTOGOD and remove its bin folder from PATH.
 $ErrorActionPreference = "Stop"
 
-$Repo = if ($env:AUTOGOD_REPO) { $env:AUTOGOD_REPO } else { "https://github.com/jackdavisonpowell-eng/autogod" }
+$Repo = if ($env:AUTOGOD_REPO) { $env:AUTOGOD_REPO } else { "https://github.com/buttaball/autogod" }
 $Ref  = if ($env:AUTOGOD_REF)  { $env:AUTOGOD_REF }  else { "v1.1.0" }
 $Home_ = Join-Path $env:LOCALAPPDATA "AUTOGOD"
 $Venv = Join-Path $Home_ "venv"

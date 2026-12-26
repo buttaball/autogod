@@ -45,8 +45,8 @@ SEAT_INK: dict[str, str] = {}
 POOL_OWNER = "the pool owner"
 
 # -- updates --
-INSTALL_SH = "https://raw.githubusercontent.com/jackdavisonpowell-eng/autogod/main/install/install.sh"
-INSTALL_PS1 = "https://raw.githubusercontent.com/jackdavisonpowell-eng/autogod/main/install/install.ps1"
+INSTALL_SH = "https://raw.githubusercontent.com/buttaball/autogod/main/install/install.sh"
+INSTALL_PS1 = "https://raw.githubusercontent.com/buttaball/autogod/main/install/install.ps1"
 # ui/updatectl.py: what /update says when config.yaml has no update_command and default_update_command() gives none
 UPDATE_BY_HAND = ("To update, close AUTOGOD and run the install line again: "
                   + (f"irm {INSTALL_PS1} | iex" if os.name == "nt" else f"curl -fsSL {INSTALL_SH} | sh")

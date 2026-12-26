@@ -39,8 +39,8 @@ dev = ["pytest"]
 openmic = ["livekit>=1.4,<2", "silero-vad-lite>=0.4,<0.5", "onnxruntime>=1.20"]
 
 [project.urls]
-Homepage = "https://github.com/jackdavisonpowell-eng/autogod"
-Issues = "https://github.com/jackdavisonpowell-eng/autogod/issues"
+Homepage = "https://github.com/buttaball/autogod"
+Issues = "https://github.com/buttaball/autogod/issues"
 
 [project.scripts]
 autogod = "autogod_code.cli:main"

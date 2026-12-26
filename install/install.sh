@@ -1,11 +1,11 @@
 #!/bin/sh
 # AUTOGOD installer for Linux and macOS. Run it again any time to update.
-#   curl -fsSL https://raw.githubusercontent.com/jackdavisonpowell-eng/autogod/main/install/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/buttaball/autogod/main/install/install.sh | sh
 # It installs into its own folder (~/.local/share/autogod) and puts one command, `autogod`, in ~/.local/bin.
 # Nothing else on your machine is touched. Uninstall: rm -rf ~/.local/share/autogod ~/.local/bin/autogod
 set -eu
 
-REPO="${AUTOGOD_REPO:-https://github.com/jackdavisonpowell-eng/autogod}"
+REPO="${AUTOGOD_REPO:-https://github.com/buttaball/autogod}"
 REF="${AUTOGOD_REF:-v1.1.0}"
 HOME_DIR="${AUTOGOD_INSTALL_DIR:-$HOME/.local/share/autogod}"
 BIN_DIR="${AUTOGOD_BIN_DIR:-$HOME/.local/bin}"

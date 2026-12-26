@@ -10,13 +10,13 @@ in your closet, or any OpenAI-compatible server. If you also pay for Claude or C
 brains too, in the same chat. Your code, your memory files and your conversations stay on your machine.
 
 ```
-curl -fsSL https://raw.githubusercontent.com/jackdavisonpowell-eng/autogod/main/install/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/buttaball/autogod/main/install/install.sh | sh
 ```
 
 Windows (PowerShell):
 
 ```
-irm https://raw.githubusercontent.com/jackdavisonpowell-eng/autogod/main/install/install.ps1 | iex
+irm https://raw.githubusercontent.com/buttaball/autogod/main/install/install.ps1 | iex
 ```
 
 Then open a project folder and type `autogod`. The first launch shows the rules and asks you to type your name to
@@ -171,7 +171,7 @@ restart. On Windows, close AUTOGOD and run the PowerShell line again. To make `/
 ## Building from source
 
 ```
-git clone https://github.com/jackdavisonpowell-eng/autogod
+git clone https://github.com/buttaball/autogod
 cd autogod
 python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
