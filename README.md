@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="art/hero.gif" alt="AUTOGOD's start screen: a chrome logo over drifting smoke, with a prompt box at the bottom" width="100%">
+  <a href="#install"><img src="art/poster.png" alt="AUTOGOD: a coding agent for the models you run yourself. Failing tests to a proven fix in 17 seconds with Qwen4-35B on one Tesla V100. 0.42 seconds, median, to get what you said on the same card. 353 risky commands caught, every one a test. More than 1,500 tests. Below, two full windows: a finished fix, and the voice screen" width="100%"></a>
 </p>
-
-<h3 align="center"><i>A coding agent for the models you run yourself.</i></h3>
 
 <p align="center">
   <a href="https://github.com/buttaball/autogod/releases/latest"><img src="https://img.shields.io/github/v/release/buttaball/autogod?style=flat-square&label=release&labelColor=0b0d10&color=5f86a0" alt="Latest release"></a>
