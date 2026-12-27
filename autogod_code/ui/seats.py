@@ -22,6 +22,8 @@ class SeatMixin:
         if st:
             self.agent.stats.model, self.agent.stats.n_ctx = st.model, st.n_ctx
         self.input_label()
+        if st and st.status == "DOWN":
+            self.first_model()
         await self.check_window()
 
     async def check_window(self) -> None:

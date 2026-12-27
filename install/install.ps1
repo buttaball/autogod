@@ -5,7 +5,7 @@
 $ErrorActionPreference = "Stop"
 
 $Repo = if ($env:AUTOGOD_REPO) { $env:AUTOGOD_REPO } else { "https://github.com/buttaball/autogod" }
-$Ref  = if ($env:AUTOGOD_REF)  { $env:AUTOGOD_REF }  else { "v1.1.0" }
+$Ref  = if ($env:AUTOGOD_REF)  { $env:AUTOGOD_REF }  else { "v1.1.1" }
 $Home_ = Join-Path $env:LOCALAPPDATA "AUTOGOD"
 $Venv = Join-Path $Home_ "venv"
 $Bin  = Join-Path $Home_ "bin"

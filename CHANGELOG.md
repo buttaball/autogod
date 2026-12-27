@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.1 (2026-12-26)
+
+Getting started, tested on clean Ubuntu, Debian and Fedora.
+
+- **No model yet?** AUTOGOD says so in plain words, keeps looking, and connects by itself when Ollama, llama-server or
+  LM Studio comes up. If Ollama has no models, one click downloads one that fits your card.
+- **Small Ollama window:** the warning now has a button that fixes it, with no new download.
+- **Linux and macOS installer:** says everything that is missing at once, with one line to paste. A try that failed no longer breaks the next
+  one (Ubuntu and Debian ended in "No module named pip"). It puts `autogod` on your PATH itself.
+- The rules are shown on the first launch, not every launch.
+
 ## 1.1.0 (2026-12-25)
 
 The big one: you can talk to it, and it can work your screen.

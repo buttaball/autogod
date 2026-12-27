@@ -1,14 +1,14 @@
-"""The launch agreement: the first thing on screen, every launch, before the app.
+"""The launch agreement: the first thing on screen on the first launch, before the app.
 
   "like how Claude Code says accessing workspace, check the safety check before you open it ... it loads the full thing
   in the background so that you get the illusion that it's super fast ... do you agree not to cause malicious harm."
 
 Plain text and the standard library only, so it is up ~0.1 s after Python starts; `preload` imports the app on a thread
 while it shows. One centred column: the chat's own chrome AUTOGOD wordmark (banner_art.py, the widest set that fits;
-dropped on a window too short for it), the rules under it, the choice under them (the cross went). NO is picked when it opens: down arrow to YES, then enter (not an instant bypass). The first launch,
-and any launch after the rules change, asks for a full name first; the name, the time and the rules' hash are kept in
-~/.autogod/launch_agreement.json. NO, esc or ctrl+c quits. A restart from /update (AUTOGOD_AGREED in its environment)
-does not ask again.
+dropped on a window too short for it), the rules under it, the choice under them (the cross went). NO is picked when it opens: down arrow to YES, then enter (not an instant bypass). It asks
+for a full name first; the name, the time and the rules' hash are kept in ~/.autogod/launch_agreement.json, and it is
+shown again only when the rules change (before that it asked at every launch). NO, esc or ctrl+c quits.
+A restart from /update (AUTOGOD_AGREED in its environment) does not ask again.
 """
 from __future__ import annotations
 
@@ -70,16 +70,6 @@ def _sign(name: str) -> dict:
     except OSError:
         pass                              # can't keep it: they type the name again next time, nothing worse
     return rec
-
-
-def _when(rec: dict) -> str:
-    """'Nov 15, 2026 · 5:30 PM' from the record's time."""
-    try:
-        t = time.strptime(rec["at"][:19], "%Y-%m-%dT%H:%M:%S")
-    except (KeyError, ValueError):
-        return ""
-    return f"{time.strftime('%b', t)} {t.tm_mday}, {t.tm_year} · {(t.tm_hour % 12) or 12}:{t.tm_min:02d} " \
-           f"{'AM' if t.tm_hour < 12 else 'PM'}"
 
 
 def _vt_on() -> None:
@@ -204,14 +194,17 @@ def gate(version: str) -> bool:
     Drawn by cursor position on a cleared screen that it fits: the whole column is centred both ways."""
     if os.environ.get(AGREED_ENV) or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return True
+    rec = _signed()
+    if rec is not None:                   # agreed before, and the rules are the same
+        timeline.mark("launch", "agreed")
+        return True
     _vt_on()
     out = sys.stdout
-    rec = _signed()
     size = _size()
     ver = f" v{version} "
     words = [f"{DIM}{'─' * (W - len(ver) - 2)}{ver}──{OFF}", "", *RULES.splitlines(), ""]
-    name_at = len(words)                  # the name prompt, or who agreed
-    words += ["" if rec is None else f"{DIM}Agreed by {rec['name']} · {_when(rec)}{OFF}", "", f"{BOLD}Do you agree?{OFF}"]
+    name_at = len(words)                  # the name prompt
+    words += ["", "", f"{BOLD}Do you agree?{OFF}"]
     choice_at = len(words)                # then NO, YES, a blank and the hint
     mark, mark_w = _wordmark(size.columns)
     if size.lines < len(mark) + 1 + len(words) + 4 + 2:
@@ -230,13 +223,11 @@ def gate(version: str) -> bool:
     out.flush()
     timeline.mark("launch", "agreement shown")
     try:
-        if rec is None:
-            name = ""
-            while not name:
-                out.write(at(name_at) + f"{BOLD}Type your full name to agree ›{OFF}  \x1b[K")
-                out.flush()
-                name = " ".join(input().split())
-            rec = _sign(name)
+        name = ""
+        while not name:
+            out.write(at(name_at) + f"{BOLD}Type your full name to agree ›{OFF}  \x1b[K")
+            out.flush()
+            name = " ".join(input().split())
         out.write(at(choice_at))
         ok = _choose(col)
     except (KeyboardInterrupt, EOFError):
@@ -245,6 +236,7 @@ def gate(version: str) -> bool:
         out.write(f"\n\x1b[{col}GNot agreed. AUTOGOD stays closed.\n")
         out.flush()
         return False
+    _sign(name)                           # kept only after YES
     os.environ[AGREED_ENV] = "1"          # a restart from /update inherits it
     timeline.mark("launch", "agreed")
     out.write("\x1b[2J\x1b[H")

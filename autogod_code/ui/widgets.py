@@ -269,13 +269,13 @@ A turn that stopped short gets a CONTINUE line instead (go=). The mark is a word
     FIX_MARK = " FIX "
     GO_MARK = " CONTINUE "
 
-    def __init__(self, text: Text, fix: str = "", go=None):
+    def __init__(self, text: Text, fix: str = "", go=None, mark: str = "", hint: str = ""):
         if fix or go:
             text = text.copy()
             if text.plain:
                 text.append("\n")
-            text.append(self.FIX_MARK if fix else self.GO_MARK, style="bold reverse")
-            text.append("  click: a new chat tries to fix this" if fix else "  click: the model picks up where it stopped",
+            text.append(self.FIX_MARK if fix else mark or self.GO_MARK, style="bold reverse")
+            text.append("  click: a new chat tries to fix this" if fix else f"  {hint or 'click: the model picks up where it stopped'}",
                         style=DIM)
         super().__init__(text)
         self.fix = fix                      # the text to fix; "" = no FIX line

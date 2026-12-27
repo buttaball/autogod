@@ -262,7 +262,11 @@ class TurnMixin:
         self.input_label()
 
     def notice(self, text, level="info"):
-        self.chat_note(text, level)
+        button = self.small_window() if level == "warn" and "-token context window" in text else None
+        if button:
+            self.chat_note(text, level, button=button)
+        else:
+            self.chat_note(text, level)
 
     # -- input ---------------------------------------------------------------------------------
     async def on_prompt_input_submitted(self, e: PromptInput.Submitted):
@@ -731,9 +735,11 @@ class TurnMixin:
             raise
         except SeatDown as e:
             err, down = str(e), True
-            self.chat_note(err, "warn")
-            if not wake:
-                resend = text if len(self.agent.session.messages) == sent_at else None
+            resend = text if len(self.agent.session.messages) == sent_at else None
+            if not wake and self.first_model(resend, files):
+                how = "Waiting for a model"      # a new install: the card under it says what to do
+            elif not wake:
+                self.chat_note(err, "warn")
                 self.run_worker(self._offer_other_seat(resend, files), group="probe", exit_on_error=False)
         except Exception as e:  # network or server trouble: say it, keep the app alive
             err = f"Error: {e}"

@@ -168,10 +168,12 @@ class TranscriptMixin:
         card = self._mount(ToolCard("diff", "{}", "the last turn's changes"))
         card.finish(Result(d, True, "OK", "", {"summary": f"+{add} -{sub}"}))
 
-    def chat_note(self, text: str, level: str = "info", fixable: bool | None = None):
+    def chat_note(self, text: str, level: str = "info", fixable: bool | None = None, button: dict | None = None):
         """One boxed note. A warning gets a FIX line (click: fix_error) unless fixable=False, which the fix feature's own
-        notes pass so a FIX never offers to fix a FIX."""
-        n = Notice(Text(text), text if (level == "warn" if fixable is None else fixable and level == "warn") else "")
+        notes pass so a FIX never offers to fix a FIX. button (go, mark, hint: see Notice) puts its own button there."""
+        if button:
+            fixable = False
+        n = Notice(Text(text), text if (level == "warn" if fixable is None else fixable and level == "warn") else "", **(button or {}))
         if level == "warn":
             n.add_class("warn")
         self._mount(n)

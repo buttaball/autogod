@@ -260,7 +260,7 @@ def app(tmp_path, monkeypatch):
     a.server = FakeOllama(window=4096)
     a.client._http = httpx.AsyncClient(transport=httpx.MockTransport(a.server))
     a.notes = []
-    a.chat_note = lambda text, level="info", fixable=None: a.notes.append((text, level))
+    a.chat_note = lambda text, level="info", fixable=None, button=None: a.notes.append((text, level))
     yield a
     monkeypatch.undo()
     importlib.reload(config)

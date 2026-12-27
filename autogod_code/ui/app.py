@@ -41,6 +41,7 @@ from .eyewatch import EyeWatch
 from .voicectl import VoiceCtl
 from .updatectl import UpdateCtl
 from .seats import SeatMixin
+from .firstmodel import FirstModelMixin
 from .turn import TurnMixin
 from .bar import BarMixin
 from .transcript import TranscriptMixin
@@ -86,7 +87,7 @@ class MiddleColumn(SmokeVertical):
                 c.styles.margin = (0, b // 2)
 
 
-class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin, PredictMixin, AskMixin, SeatMixin, App):
+class CodeApp(TurnMixin, BarMixin, TranscriptMixin, CommandsMixin, OverlayMixin, PredictMixin, AskMixin, SeatMixin, FirstModelMixin, App):
     TITLE = "AUTOGOD"
     CSS = f"""
     Screen {{ background: {BG}; color: {INK}; layers: base top; }}

@@ -41,10 +41,15 @@ curl -fsSL https://raw.githubusercontent.com/buttaball/autogod/main/install/inst
 irm https://raw.githubusercontent.com/buttaball/autogod/main/install/install.ps1 | iex
 ```
 
-Then open a project folder and type `autogod`. If Ollama is running, it finds it by itself.
+Then open a project folder and type `autogod`. It needs Python 3.11 or newer and git; if either is missing, the installer
+gives you the one line that adds it.
+
+**Already running a model?** Ollama, llama-server and LM Studio on this machine are found by themselves.
+**No model yet?** AUTOGOD walks you through it: install [Ollama](https://ollama.com), then one click downloads a model that
+fits your card and connects to it.
 
 The first launch shows the rules and asks you to type your name to agree. That stays on your machine
-(`~/.autogod/launch_agreement.json`) and is asked again only if the rules change.
+(`~/.autogod/launch_agreement.json`), and you see it again only if the rules change.
 
 ## Why it exists
 
@@ -135,8 +140,8 @@ browser add-on, any program running as you could use the same key to read your o
 
 ## Connect a model
 
-The first run writes `~/.autogod/config.yaml`. Each model server is a seat. If nothing answers on llama-server's
-port (8080) but Ollama is running, the first seat points at Ollama and uses its first chat model. `/model` lists
+The first run writes `~/.autogod/config.yaml`. Each model server is a seat. Until you set one up yourself, AUTOGOD looks
+for llama-server (port 8080), Ollama (11434) and LM Studio (1234) on this machine and connects to the first that has a model. `/model` lists
 every model the server holds (Ollama, vLLM, LM Studio...) under its seat, with size and context length; enter on one
 switches to it and saves it as the seat's `model:`. `/status` shows which seat, model and context window you are on.
 
