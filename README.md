@@ -227,6 +227,7 @@ Found a bug, or a model it trips over? [Open an issue](https://github.com/buttab
 [CONTRIBUTING.md](CONTRIBUTING.md) has how to run it from source and what makes a good report.
 
 <p align="center">
+  <img src="art/runner.gif" alt="The AUTOGOD ghost, running" width="190"><br>
   <b>Made by <a href="https://github.com/buttaball">Jack Davison Powell</a></b><br>
   <a href="LICENSE">MIT license</a>
 </p>
